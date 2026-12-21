@@ -404,7 +404,7 @@ CREATE TABLE IF NOT EXISTS emails (
     gm_id       TEXT,                          -- Gmail's own id of the mail (X-GM-MSGID), the same in every folder; NULL = not known yet
     gm_seen     INTEGER,                       -- 已读 in Gmail at the last sync (NULL = not known): unread differing from it is sent to Gmail
     gm_inbox    INTEGER,                       -- in the Gmail inbox at the last sync (NULL = not known): the same for archived
-    gm_label    TEXT    NOT NULL DEFAULT '',   -- the company label put on it in Gmail ('OfferManager/<company>')
+    gm_label    TEXT    NOT NULL DEFAULT '',   -- the company label put on it in Gmail ('<company>')
     sender_name TEXT    NOT NULL DEFAULT '',
     sender_addr TEXT    NOT NULL DEFAULT '',   -- lower case
     to_addr     TEXT    NOT NULL DEFAULT '',   -- To / Cc / Bcc headers as written ('Name <a@b>, c@d'); Bcc only of a sent mail
@@ -589,7 +589,7 @@ DEFAULT_SETTINGS = {
     "mail_signature": "",  # 签名: put under the text of every mail written here, as Gmail does ('' = none)
     "undo_seconds": 5,  # 撤销发送: a mail sent "now" waits this long, so it can still be taken back (Gmail: 5 / 10 / 20 / 30)
     "gmail_sync": True,  # 已读 / 归档 / 删除 done here reach Gmail, and the ones done in Gmail come here (gmail_sync.py)
-    "gmail_labels": True,  # a mail assigned to a company gets the Gmail label 'OfferManager/<company>'
+    "gmail_labels": True,  # a mail assigned to a company gets the Gmail label '<company>'
     "mail_style": "",  # 写信习惯: rules the AI follows when it writes for the user, one per line (learned, editable)
     "mail_style_auto": True,  # the rules are learned again by themselves as the user sends mail (mail_style.py)
 }

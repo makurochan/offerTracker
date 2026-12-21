@@ -310,8 +310,26 @@ def mutf7(name: str) -> str:
     return "".join(out)
 
 
+def from_mutf7(name: str) -> str:
+    """The other way round: 'OfferManager/&aqpfD4ow-' -> 'OfferManager/株式会社'."""
+    def run(m: re.Match) -> str:
+        if not m.group(1):
+            return "&"
+        raw = m.group(1).replace(",", "/")
+        return base64.b64decode(raw + "=" * (-len(raw) % 4)).decode("utf-16-be")
+
+    return re.sub(r"&([^-]*)-", run, name)
+
+
 def quoted(name: str) -> str:
     return '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def unquoted(name: str) -> str:
+    """A mailbox name as LIST gives it ('"OfferManager/&aqpfD4ow-"') without the quotes."""
+    if len(name) >= 2 and name[0] == name[-1] == '"':
+        return re.sub(r'\\(.)', r"\1", name[1:-1])
+    return name
 
 
 def ensure_label(imap, name: str) -> str:

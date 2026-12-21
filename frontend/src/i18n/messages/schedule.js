@@ -19,7 +19,7 @@ export default {
       note: '备注',
     },
     placeholder: {
-      offer: '选择 Offer…',
+      offer: '输入公司名或职位搜索…',
     },
     remind: {
       none: '不提醒',
@@ -29,6 +29,7 @@ export default {
       days: '提前 {n} 天',
     },
     needOffer: '请选择公司',
+    noOfferMatch: '没有匹配的公司',
     needStart: '请填写开始时间',
     needTime: '请填写开始时刻',
     mode: { timed: '时间日程', allday: '全天日程', due: '截止日程' },
@@ -110,7 +111,7 @@ export default {
       note: 'Notes',
     },
     placeholder: {
-      offer: 'Choose an offer…',
+      offer: 'Type a company or position to search…',
     },
     remind: {
       none: 'No reminder',
@@ -120,6 +121,7 @@ export default {
       days: '1 day before | {n} days before',
     },
     needOffer: 'Please choose a company',
+    noOfferMatch: 'No company matches',
     needStart: 'Please enter a start time',
     needTime: 'Please enter the start time of day',
     mode: { timed: 'Timed', allday: 'All day', due: 'Deadline' },
@@ -201,7 +203,7 @@ export default {
       note: 'メモ',
     },
     placeholder: {
-      offer: 'Offer を選択…',
+      offer: '会社名・職種を入力して検索…',
     },
     remind: {
       none: 'リマインドなし',
@@ -211,6 +213,7 @@ export default {
       days: '{n}日前',
     },
     needOffer: '会社を選択してください',
+    noOfferMatch: '一致する会社がありません',
     needStart: '開始日時を入力してください',
     needTime: '開始時刻を入力してください',
     mode: { timed: '時間指定', allday: '終日', due: '締切' },

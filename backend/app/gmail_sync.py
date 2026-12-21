@@ -3,13 +3,15 @@
 - 已读 / 未读 and 归档 (out of the inbox) go both ways. Each mail keeps the state both sides had at the last sync
   (gm_seen, gm_inbox; NULL = not known yet). At a fetch, Gmail's state is taken over for every mail not changed here since
   (pull); a mail changed here differs from that state, and the worker writes it to Gmail and records the new one (push).
-- A mail in a company gets the Gmail label 'OfferManager/<company>' (setting gmail_labels): moved along when the mail goes to
-  another company or the company is renamed, taken off when it leaves the company.
+- A mail in a company gets the Gmail label '<company>' (setting gmail_labels): moved along when the mail goes to another
+  company or the company is renamed, taken off when it leaves the company. The labels used to sit under 'OfferManager/';
+  flatten_labels moves those once.
 - 删除 here moves the mail to the Gmail trash (the gmail_trash queue) and removes it here.
 
 The worker runs in the background, kicked after every change here and looking again every few minutes (a change made while
 Gmail could not be reached goes out later). Turning gmail_sync off stops both directions; the mails stay as they are.
 """
+import imaplib
 import json
 import re
 import sqlite3
@@ -18,11 +20,13 @@ import traceback
 
 from .database import connect, get_settings, now_iso, save_settings
 from .mail_reply import real_id
-from .mailbox import ALL_FLAG, MailError, ensure_label, find_gm, find_message, gm_id_by_uid, mutf7, open_all_mail, quoted, store
+from .mailbox import (ALL_FLAG, MailError, ensure_label, find_gm, find_message, from_mutf7, gm_id_by_uid, mutf7, open_all_mail,
+                      quoted, store, unquoted)
 from .mailbox import connect as imap_connect
 from .sync.base import get_login
 
-LABEL_ROOT = "OfferManager"
+LEGACY_ROOT = "OfferManager"  # the parent label the company labels used to sit under
+LABELS_FLAT = "gmail_labels_flat"  # settings key: set once the labels under LEGACY_ROOT were moved (flatten_labels)
 SYNC_ERROR = "gmail_sync_error"  # settings key: why the last push failed ({code, params, at}); removed once one goes through
 RETRY = 60  # seconds before a failed push is tried again
 IDLE = 300  # seconds between looks when nothing was kicked
@@ -34,7 +38,7 @@ _thread: threading.Thread | None = None
 def label_of(company: str | None) -> str:
     """The Gmail label of a company; a '/' in its name would nest labels, so it becomes a full-width one."""
     name = re.sub(r"[/\\]", "／", (company or "").strip())
-    return f"{LABEL_ROOT}/{name}" if name else ""
+    return name
 
 
 def active(db: sqlite3.Connection) -> bool:
@@ -122,6 +126,40 @@ def push(db: sqlite3.Connection, imap, work: list[dict]) -> None:
         db.commit()  # each mail is kept as done even if a later one fails
 
 
+def flatten_labels(db: sqlite3.Connection, imap) -> None:
+    """Renames each label 'OfferManager/<company>' in Gmail to '<company>' (when that one is there already, its mails get it
+    and the old one goes), then the empty 'OfferManager'; the labels kept here follow. Done once (LABELS_FLAT)."""
+    typ, data = imap.list('""', quoted(LEGACY_ROOT + "/*"))
+    left = False
+    for line in data if typ == "OK" else []:
+        m = ALL_FLAG.match(line) if isinstance(line, bytes) else None
+        if not m:
+            continue
+        old = quoted(unquoted(m.group(2).decode()))
+        name = from_mutf7(unquoted(m.group(2).decode()))[len(LEGACY_ROOT) + 1:]
+        try:
+            if not name or imap.rename(old, quoted(mutf7(name)))[0] == "OK":
+                continue
+            if imap.select(old)[0] == "OK":
+                typ, found = imap.uid("SEARCH", "ALL")
+                store(imap, found[0].split() if typ == "OK" and found and found[0] else [], "+X-GM-LABELS",
+                      f"({ensure_label(imap, name)})")
+                imap.unselect()
+            left = left or imap.delete(old)[0] != "OK"
+        except imaplib.IMAP4.error:
+            left = True
+    if not left:
+        try:
+            imap.delete(quoted(LEGACY_ROOT))  # 'no such label' is answered NO: nothing to do then
+        except imaplib.IMAP4.error:
+            pass
+    db.execute("UPDATE emails SET gm_label = substr(gm_label, ?) WHERE gm_label LIKE ?",
+               (len(LEGACY_ROOT) + 2, LEGACY_ROOT + "/%"))
+    if not left:
+        save_settings(db, {LABELS_FLAT: True})
+    db.commit()
+
+
 def empty_trash_queue(db: sqlite3.Connection, imap) -> None:
     rows = db.execute("SELECT message_id, gm_id FROM gmail_trash").fetchall()
     if not rows:
@@ -143,11 +181,16 @@ def run_once() -> bool:
     try:
         if not active(db):
             return False
-        work = pending(db, get_settings(db)["gmail_labels"])
-        if not work and not db.execute("SELECT 1 FROM gmail_trash LIMIT 1").fetchone():
+        labels = get_settings(db)["gmail_labels"]
+        flat = db.execute("SELECT 1 FROM settings WHERE key = ?", (LABELS_FLAT,)).fetchone()
+        work = pending(db, labels)
+        if not work and flat and not db.execute("SELECT 1 FROM gmail_trash LIMIT 1").fetchone():
             return False
         login = get_login(db, "gmail")
         imap = imap_connect(login["email"], login["password"])
+        if not flat:
+            flatten_labels(db, imap)
+            work = pending(db, labels)
         open_all_mail(imap, readonly=False)
         push(db, imap, work)
         empty_trash_queue(db, imap)

@@ -953,7 +953,7 @@ These two links are also in the card: expand "How to get an app password" to fin
 5. After the connection succeeds, go to the "Mail" page in the left menu for the first fetch. See [11-2 Fetching mail](#11-2-fetching-mail).
 
 > [!NOTE]
-> The explanation in the card also says so: when "Sync with Gmail" is on (it is on by default), marking mail as read, archiving and deleting on the Mail page are written back to Gmail (deleted mail goes to the Gmail trash); when "Company labels" is on, mail assigned to a company also gets an "OfferManager/company name" label in Gmail; with sync off, these actions change only the local copy and leave Gmail alone. Mail you send from the app is also sent through the same Gmail account. If you want the app to leave the mail already in Gmail completely untouched, set "Sync with Gmail" to "Off".
+> The explanation in the card also says so: when "Sync with Gmail" is on (it is on by default), marking mail as read, archiving and deleting on the Mail page are written back to Gmail (deleted mail goes to the Gmail trash); when "Company labels" is on, mail assigned to a company also gets a label named after the company in Gmail; with sync off, these actions change only the local copy and leave Gmail alone. Mail you send from the app is also sent through the same Gmail account. If you want the app to leave the mail already in Gmail completely untouched, set "Sync with Gmail" to "Off".
 
 #### Sender name
 
@@ -995,7 +995,7 @@ These two links are also in the card: expand "How to get an app password" to fin
 
 #### Company labels
 
-- Purpose: after a mail is assigned to a company, a label named "OfferManager/company name" is added to the mail in Gmail, so you can also view mail by company in Gmail.
+- Purpose: after a mail is assigned to a company, a label named after the company is added to the mail in Gmail, so you can also view mail by company in Gmail.
 - Options: "Off", "On". The default is "On".
 - Rules: when a mail is reassigned to another company, or a company is renamed, the label changes accordingly. When a mail is unassigned, the label is removed. `/` and `\` in company names are replaced with the full-width "／".
 - When off: no labels are added or changed anymore, and labels already added in Gmail stay as they are.
@@ -4080,14 +4080,14 @@ However, **the actions you take yourself** in this app are synced to Gmail. The 
 | Click "Archive" | The mail leaves the Gmail inbox (it is still in "All Mail") |
 | Click "Move to inbox" | The mail returns to the Gmail inbox |
 | Click "Delete" | The mail moves to the Gmail trash |
-| Assign a mail to a company (when "Company labels" is on) | The mail gets the label `OfferManager/company name` in Gmail |
+| Assign a mail to a company (when "Company labels" is on) | The mail gets a label named after the company in Gmail |
 
 ![The "Sync with Gmail" and "Company labels" switches on the Settings page](images/guide/ch11-gmail-sync-settings.png)
 
 About company labels:
 
 - The "Company labels" switch is also "On" by default. When "Sync with Gmail" is off, this switch is grayed out and cannot be changed.
-- The label name is `OfferManager/company name`; a "/" in the company name is replaced with the full-width "／". Mails you sent that are filed under a company get the label too.
+- The label name is the company name itself (labels that earlier versions created under `OfferManager/` are renamed to the company name at the next sync); a "/" in the company name is replaced with the full-width "／". Mails you sent that are filed under a company get the label too.
 - When a mail is moved to another company, or a company is renamed, the label in Gmail changes with it; when a mail is taken out of a company (or leaves the company because its sender was excluded), the label is removed.
 - After you set "Company labels" to "Off", no new labels are added, and the labels already in Gmail stay as they are.
 
@@ -6673,7 +6673,7 @@ Grouped by feature. In each row, the left side is what you see, and the right si
 | Downloading an attachment shows "Gmail no longer has this mail (it may have been deleted)" | Attachments are not stored on your computer; they are read from Gmail each time. Once the original mail is deleted, they cannot be downloaded. |
 | Scheduled fetching is on, but mail does not come in automatically | If the Settings page shows "No mail has been fetched yet: fetch once by hand on the Mail page first, then the scheduled fetch starts.", complete a first fetch by hand; also, the Gmail address and app password must be saved, and it only runs while the app is running. |
 | The Settings page shows "Fetching mail failed at …: …. Sending mail uses the same login; once fixed, click Test connection to check" | The latest fetch (including scheduled fetches) failed. Deal with the reason after the colon, then click "Test connection". |
-| Mail I read in the app also becomes read in Gmail, mail I delete goes to Gmail's trash, and `OfferManager/…` labels appear in Gmail | This is the default behavior of "Sync with Gmail" and "Company labels", which you can turn off in "Settings" → "Gmail". See [11-3 Does fetching mail change Gmail?](#11-3-does-fetching-mail-change-gmail). |
+| Mail I read in the app also becomes read in Gmail, mail I delete goes to Gmail's trash, and labels named after companies appear in Gmail | This is the default behavior of "Sync with Gmail" and "Company labels", which you can turn off in "Settings" → "Gmail". See [11-3 Does fetching mail change Gmail?](#11-3-does-fetching-mail-change-gmail). |
 | The Settings page shows "Syncing to Gmail failed at …: … (it is tried again by itself)" | Read, archive, delete or label changes could not be written back to Gmail. The app retries automatically, so usually there is nothing to do; if it keeps appearing, click "Test connection" to check the sign-in. |
 | A mail was assigned to the wrong company automatically | Choose the correct company in the drop-down. Once you have decided by hand, the app will not change that mail automatically again. |
 | A mail clearly from a company was not assigned automatically | It is not assigned automatically when the company name is too short (fewer than 2 kanji or kana, or fewer than 3 English letters) or when one mail points to several companies. Assign it by hand once, and later mail from the same sender follows; the exception is the shared addresses of job sites, whose mail is assigned automatically only when the company name appears in the subject, the sender name or the start of the text. |

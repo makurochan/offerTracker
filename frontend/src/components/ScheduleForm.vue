@@ -3,6 +3,7 @@ import { onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Modal from './Modal.vue'
 import ScheduleFields from './ScheduleFields.vue'
+import OfferSelect from './OfferSelect.vue'
 import { api } from '../api'
 import { toast } from '../toast'
 import { confirmDialog } from '../confirm'
@@ -123,14 +124,14 @@ async function remove() {
 <template>
   <Modal :title="schedule ? $t('schedule.editTitle') : $t('schedule.newTitle')" width="620px" @close="close">
     <form @submit.prevent>
-      <label v-if="pickOffer" class="field offer"><span>{{ $t('schedule.label.offer') }}<em>*</em></span>
-        <select v-model="form.offer_id" class="select">
-          <option value="" disabled>{{ $t('schedule.placeholder.offer') }}</option>
-          <option v-for="o in offers" :key="o.id" :value="o.id">{{ o.company }}{{ o.position ? ` · ${o.position}` : '' }}</option>
-        </select>
-      </label>
+      <div v-if="pickOffer" class="field offer"><span>{{ $t('schedule.label.offer') }}<em>*</em></span>
+        <OfferSelect
+          v-model="form.offer_id" :offers="offers" autofocus
+          :placeholder="$t('schedule.placeholder.offer')" :empty-text="$t('schedule.noOfferMatch')"
+        />
+      </div>
 
-      <ScheduleFields :form="form" autofocus />
+      <ScheduleFields :form="form" :autofocus="!pickOffer" />
     </form>
 
     <template #footer>
