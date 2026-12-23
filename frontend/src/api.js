@@ -157,6 +157,11 @@ export const api = {
   askOfferChat: (offerId, text, threadId = null, attachments = []) =>
     request('POST', `/offers/${offerId}/chats`, { text, thread_id: threadId, attachments }), // attachments: [{name, type, data (base64)}]
   deleteOfferChat: (offerId, threadId) => request('DELETE', `/offers/${offerId}/chats/${threadId}`), // -> the conversations left
+  // 询问 AI page: the same about the whole job hunt (global_chat.py)
+  listChats: () => request('GET', '/chats'),
+  getChat: (threadId) => request('GET', `/chats/${threadId}`),
+  askChat: (text, threadId = null, attachments = []) => request('POST', '/chats', { text, thread_id: threadId, attachments }),
+  deleteChat: (threadId) => request('DELETE', `/chats/${threadId}`),
   stats: () => request('GET', '/stats'),
   listSchedules: (start, end) => request('GET', '/schedules' + query({ start, end })),
   upcomingSchedules: (days) => request('GET', '/schedules/upcoming' + query({ days })),

@@ -260,6 +260,35 @@ CREATE TABLE IF NOT EXISTS offer_chat_files (
     created_at TEXT    NOT NULL
 );
 
+-- the 询问 AI page (global_chat.py): conversations about the whole job hunt, not one company; the same three tables as
+-- above without the offer
+CREATE TABLE IF NOT EXISTS global_chat_threads (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    title      TEXT    NOT NULL,
+    created_at TEXT    NOT NULL,
+    updated_at TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS global_chats (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id  INTEGER NOT NULL REFERENCES global_chat_threads(id) ON DELETE CASCADE,
+    role       TEXT    NOT NULL,
+    content    TEXT    NOT NULL,
+    model      TEXT    NOT NULL DEFAULT '',
+    created_at TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS global_chat_files (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id    INTEGER NOT NULL REFERENCES global_chats(id) ON DELETE CASCADE,
+    name       TEXT    NOT NULL DEFAULT '',
+    mime       TEXT    NOT NULL,
+    size       INTEGER NOT NULL,
+    filename   TEXT    NOT NULL,
+    text       TEXT    NOT NULL DEFAULT '',
+    created_at TEXT    NOT NULL
+);
+
 -- 日程: planned appointments of an offer (面试, 说明会, …); shown on the calendar page and reminded remind_minutes before
 CREATE TABLE IF NOT EXISTS schedules (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -478,6 +507,8 @@ CREATE INDEX IF NOT EXISTS idx_emails_sent ON emails(sent_at);
 CREATE INDEX IF NOT EXISTS idx_offer_images ON offer_images(offer_id, id);
 CREATE INDEX IF NOT EXISTS idx_offer_chat_threads ON offer_chat_threads(offer_id, updated_at);
 CREATE INDEX IF NOT EXISTS idx_offer_chat_files ON offer_chat_files(chat_id);
+CREATE INDEX IF NOT EXISTS idx_global_chats_thread ON global_chats(thread_id, id);
+CREATE INDEX IF NOT EXISTS idx_global_chat_files ON global_chat_files(chat_id);
 CREATE INDEX IF NOT EXISTS idx_offers_status ON offers(status);
 CREATE INDEX IF NOT EXISTS idx_schedules_start ON schedules(start_at);
 CREATE INDEX IF NOT EXISTS idx_schedules_offer ON schedules(offer_id, start_at);

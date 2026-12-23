@@ -89,6 +89,9 @@ function onCreated(offer) {
         <RouterLink :to="navTo('/questions')" class="nav" :class="{ on: sectionOf(route.path) === '/questions' }" :title="collapsed ? $t('nav.questions') : null">
           <span class="ico">？</span><span class="label">{{ $t('nav.questions') }}</span>
         </RouterLink>
+        <RouterLink :to="navTo('/ask')" class="nav" :class="{ on: sectionOf(route.path) === '/ask' }" :title="collapsed ? $t('nav.ask') : null">
+          <span class="ico">✦</span><span class="label">{{ $t('nav.ask') }}</span>
+        </RouterLink>
         <RouterLink :to="navTo('/guide')" class="nav" :class="{ on: sectionOf(route.path) === '/guide' }" :title="collapsed ? $t('nav.guide') : null">
           <span class="ico">ⓘ</span><span class="label">{{ $t('nav.guide') }}</span>
         </RouterLink>

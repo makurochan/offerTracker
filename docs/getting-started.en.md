@@ -508,7 +508,7 @@ The interface has two areas: on the left is the fixed **sidebar** (menu), and on
 From top to bottom:
 
 1. The app name "◆ Offer Tracker", with the collapse / expand button ("«" or "»") to its right.
-2. 8 navigation items; click one to switch the page on the right. The current page is highlighted (light blue background, with the icon turning blue).
+2. 9 navigation items; click one to switch the page on the right. The current page is highlighted (light blue background, with the icon turning blue).
 3. The new version notice (only when a new version is found).
 4. The blue **＋ New offer** button at the very bottom.
 
@@ -524,6 +524,7 @@ From top to bottom:
 | ✉ | "Mail" | Mail imported from Gmail, plus writing and replying to mail | [Chapter 11 Mail](#11-mail) |
 | ✎ | "Entry sheets" | Filling in and managing your ES (entry sheet) | [Chapter 14 Entry sheets](#14-entry-sheets) |
 | ？ | "Questions to ask" | Organizing the questions you want to ask companies at interviews | [Chapter 15 Questions to ask](#15-questions-to-ask) |
+| ✦ | "Ask AI" | Ask the AI about your whole job hunt, not one company: what to do this week, which company comes first, how the companies compare. The AI sees the status, to-dos and schedule of every company and your ES; name a company in your question (its first few characters are enough) and it also gets everything about that company. Works like the Ask AI tab of an offer (past conversations on the left, images and files can be attached) | — |
 | ⓘ | "User guide" | This guide | See [5-10 Using the User guide page](#5-10-using-the-user-guide-page) below |
 | ⚙ | "Settings" | All configuration: language, AI, job sites, mail, calendar sync, system updates and more | [Chapter 6 Settings](#6-settings) |
 
@@ -3543,7 +3544,7 @@ Actions at the bottom of the card:
 | **AI reply** | The kind is "Reply" and the source is a message or mail the company sent | Opens the AI reply window; see [11-7 Replying, forwarding and composing](#11-7-replying-forwarding-and-composing) |
 | **✦ AI mail** | The kind is "Contact"; or a to-do from video analysis whose kind is "Reply" | Opens the mail compose window and lets the AI draft it; see [11-7 Replying, forwarding and composing](#11-7-replying-forwarding-and-composing) |
 | **✎ Continue draft** | A draft has already been saved for this to-do (replaces the two buttons above) | Opens the saved draft so you can keep writing |
-| **📅 Add to schedule** | The to-do has a date and is not in your schedule yet | Opens the "Check the schedule" window; see "Adding schedule entries to your schedule" below |
+| **📅 Add to schedule** | The to-do is not in your schedule yet. For a to-do without a date the window fills in the advised day (or today); change it to the day you plan to do it | Opens the "Check the schedule" window; see "Adding schedule entries to your schedule" below |
 | **Got it** | The to-do is not confirmed yet | See below |
 
 When the to-do is already in your schedule, the card shows its status instead of the "Add to schedule" button:

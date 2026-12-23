@@ -122,12 +122,13 @@ async function setConfirmed(a, undo) {
   delete confirming[a.id]
 }
 
-// 加入日程 (a to-do with a date) first shows what the AI made of it, to check and correct:
+// 加入日程 (any to-do; one without a date comes on the day advised or today, to be set) first shows what the AI made of
+// it, to check and correct:
 // { id, draft, add(body) } while the dialog is open
 const checking = ref(null)
 
 function toCalendar(a) {
-  checking.value = { id: a.id, draft: withDueTime(a.draft, a.due.slice(11, 16)), add: (body) => scheduleAction(props.offer.id, a.id, body) }
+  checking.value = { id: a.id, draft: withDueTime(a.draft, a.due?.slice(11, 16)), add: (body) => scheduleAction(props.offer.id, a.id, body) }
 }
 
 // the dialog's 加入日程: saved as checked; false keeps the dialog open

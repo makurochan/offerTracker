@@ -472,6 +472,8 @@ const texts = computed(() => [
             </span>
             <a v-if="report.official_site" :href="report.official_site" target="_blank" rel="noopener" class="osite">{{ $t('researchCard.officialSite') }}</a>
           </div>
+          <!-- no salary score -> no total (score_report in research.py) -->
+          <div v-if="report.total == null" class="no-total">{{ $t('researchCard.noTotal') }}</div>
           <p><CiteText :text="report.summary" :sources="sources" /></p>
           <p v-if="dispatch?.evidence || dispatch?.license" class="devidence">
             <span class="muted">{{ $t('researchCard.dispatch.evidence') }}</span>
@@ -651,6 +653,7 @@ h3:first-child { margin-top: 0; }
 }
 .big { font-size: 28px; font-weight: 600; line-height: 1; }
 .grade { font-size: 12px; font-weight: 600; margin-top: 4px; }
+.no-total { font-size: 12px; color: var(--warn); margin-top: 4px; }
 .oname { font-weight: 500; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .dispatch { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; }
 .dispatch.bad { background: var(--danger-soft); color: var(--danger); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 45%, transparent); }

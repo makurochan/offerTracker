@@ -7,7 +7,7 @@ import { scheduleError, scheduleFormOf, schedulePayload } from '../scheduleForm'
 // 加入日程 from the AI 分析: the 日程 the AI made of a to-do or found in a mail is shown in the form first, so the user checks
 // (and corrects) type, title, time and place before it goes into the company's 日程. `add(body)` saves it: true closes.
 const props = defineProps({
-  draft: { type: Object, required: true }, // {type, title, start_at, end_at, all_day, location, url, note}
+  draft: { type: Object, required: true }, // {type, title, start_at, end_at, all_day, location, url, note, undated: the day is a guess}
   add: { type: Function, required: true },
 })
 const emit = defineEmits(['close'])
@@ -29,7 +29,7 @@ async function submit() {
 
 <template>
   <Modal :title="$t('analyze.checkTitle')" width="620px" @close="emit('close')">
-    <p class="tip">{{ $t('analyze.checkTip') }}</p>
+    <p class="tip">{{ draft.undated ? $t('analyze.checkTipUndated') : $t('analyze.checkTip') }}</p>
     <form @submit.prevent="submit">
       <ScheduleFields :form="form" autofocus />
     </form>

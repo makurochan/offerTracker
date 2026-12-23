@@ -3,12 +3,14 @@ import { onBeforeUnmount, ref, watch } from 'vue'
 
 // 添加附件 of a mail being written: a menu of where the files come from — this computer (files: the FileList picked), or
 // the company's 文档 tab (company: the caller opens OfferFilePicker). noCompany = the reason the second is off.
-// Also used by 询问 AI: compact = only the 📎, accept = the types the file dialog offers
+// Also used by 询问 AI: compact = only the 📎, accept = the types the file dialog offers; localOnly = there is no company
+// (the 询问 AI page), so the button opens the file dialog without the menu
 defineProps({
   disabled: { type: Boolean, default: false },
   noCompany: { type: String, default: '' },
   compact: { type: Boolean, default: false },
   accept: { type: String, default: '' },
+  localOnly: { type: Boolean, default: false },
 })
 const emit = defineEmits(['files', 'company'])
 
@@ -42,7 +44,7 @@ const onPick = (e) => {
     <input ref="fileEl" type="file" multiple hidden :accept="accept || undefined" @change="onPick" />
     <button
       type="button" class="btn ghost" :class="{ compact }" :disabled="disabled" :title="compact ? $t('mail.compose.attach') : undefined"
-      :aria-label="compact ? $t('mail.compose.attach') : undefined" @click="open = !open"
+      :aria-label="compact ? $t('mail.compose.attach') : undefined" @click="localOnly ? local() : (open = !open)"
     >📎<template v-if="!compact"> {{ $t('mail.compose.attach') }} ▾</template></button>
     <div v-if="open" class="menu">
       <button type="button" class="item" @click="local">💻 {{ $t('mail.compose.fromComputer') }}</button>

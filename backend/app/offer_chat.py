@@ -1,8 +1,9 @@
 """询问 AI of the offer detail page: a chat with the AI chosen on the settings page about one company — what to do next,
 how to prepare, what to watch out for. Each question goes with everything the app knows of the company (offer_brief):
 the offer itself, its status and timeline, its 日程, the AI 分析 of its messages and mails (to-dos, what the user waits for),
-the 公司背调 report, the 募集要項, the company's own messages and mails, its analyzed videos, the ES versions and the
-逆質問 prepared for it. An offer has any number of conversations (offer_chat_threads, the list on the left of the page,
+the 公司背调 report, the 募集要項, the company's own messages and mails, its analyzed videos, the user's ES (es_brief: the
+base version of each entry sheet, the versions written for this company, the analyzed 其他资料) and the 逆質問 prepared
+for it. An offer has any number of conversations (offer_chat_threads, the list on the left of the page,
 like a chat app's history); the latest turns of the conversation go along with each question.
 
 A question can carry images and documents (offer_chat_files, stored in IMAGES_DIR): an image goes to the AI as a picture
@@ -29,7 +30,8 @@ from .database import IMAGES_DIR, get_db, now_iso
 from .doctext import DOC_TYPES, DocTextError, extract
 from .i18n import get_lang, output_rule
 from .llm import active_provider
-from .media import IMAGE_TYPES, MediaError, _jpegs
+from .entry_sheets import _profile
+from .media import IMAGE_TYPES, MediaError, _jpegs, es_notes
 from .research import (SALARY_MARK, ResearchError, _chat, _first_hand, _offer_context, _postings, load_report,
                        model_name)
 from .schedules import NOTE_LANG, WEEKDAYS, offer_schedules
@@ -41,6 +43,8 @@ router = APIRouter(prefix="/api/offers")
 HISTORY_MESSAGES = 16  # earlier messages of the chat sent along with a question
 FIRST_HAND_CHARS = 24000  # 募集要項 + messages + mails + videos together
 REPORT_CHARS = 8000
+ES_CHARS = 12000  # the base versions and this company's versions together
+ES_NOTES_CHARS = 3000
 EVENTS = 20  # latest timeline entries
 REPORT_KEYS = ("official_name", "summary", "business", "financials", "reputation", "dispatch", "employment",
                "positives", "risks", "verify_at", "questions_to_ask")
@@ -53,10 +57,11 @@ HISTORY_PIECES = 6  # pictures of earlier questions sent again, the latest first
 
 PROMPT = """你是一名熟悉日本求职（新卒・中途）的求职顾问，在帮一名在日本求职的求职者推进公司「{company}」的选考。今天是 {today}（{weekday}）。
 求职者可能附上图片（截图、照片）或文件（文件内容以文字附在问题后面），回答时结合它们。
-系统消息的最后是这个应用里关于这家公司的全部资料：基本信息、当前状态和时间线、日程、往来消息和邮件的 AI 分析（待办、在等对方的事）、公司背调、募集要项、企业的消息和邮件原文、说明会视频的内容、ES 和准备好的逆質問。
+系统消息的最后是这个应用里关于这家公司的全部资料：基本信息、当前状态和时间线、日程、往来消息和邮件的 AI 分析（待办、在等对方的事）、公司背调、募集要项、企业的消息和邮件原文、说明会视频的内容、求职者的 ES（基础版写的是求职者本人的经历、自我PR、学チカ等，还有为这家公司写的版本）和准备好的逆質問。
 回答求职者的问题：
 - 先根据资料里的具体事实回答（日期、截止、对方的要求、待办、联系方式），给出明确、能马上照着做的建议，按轻重缓急排列。需要回复或联系对方时，说清楚联系谁、用什么方式、什么时候之前、说什么。
 - 被问到「接下来该做什么」时：先看已经过期或快到期的待办和日程，再看在等对方回复的事（等太久时建议怎么跟进），再给准备上的建议（ES、面试、逆質問、要确认的条件）。
+- 要准备面试回答、自我介绍、志望动机或 ES 文案时，以 ES 里写的经历和事实为依据（有这家公司的版本时优先用它），结合这家公司的资料来组织；不要编造 ES 里没有的经历、数字或资格，资料不够时说清楚需要求职者补充什么。
 - 资料里没有的信息直接说没有，不要编造日期、联系人、选考流程或公司情况；可以给一般性的建议，但要说明这是一般情况。
 - 简洁，用 Markdown 排版（小标题、列表、**加粗**），不要写来源编号。
 - 用{note_lang}回答；公司名、制度名等专有名词保留日文原文；求职者要日语邮件、话术或 ES 文案时，那部分用自然的日语写。
@@ -80,8 +85,9 @@ def _event_line(r) -> str:
     return f"- {r['happened_at'][:16].replace('T', ' ')} {title}" + (f"：{r['note'][:300]}" if r["note"] else "")
 
 
-def offer_brief(db: sqlite3.Connection, offer: dict) -> str:
-    """Everything the app knows of the company, as prompt text (no login data: the マイページ password stays out)."""
+def offer_brief(db: sqlite3.Connection, offer: dict, base_es: bool = True) -> str:
+    """Everything the app knows of the company, as prompt text (no login data: the マイページ password stays out).
+    base_es False: without the base ES and 其他资料 (the 询问 AI page sends them once for all the companies it names)."""
     oid = offer["id"]
     now = datetime.now().isoformat(timespec="minutes")
     head = [_offer_context(offer), f"当前状态：{STATUS_LABELS.get(offer['status'], offer['status'])}"]
@@ -130,10 +136,8 @@ def offer_brief(db: sqlite3.Connection, offer: dict) -> str:
     if first := _first_hand(db, oid, _postings(db, oid)):
         parts.append(first[:FIRST_HAND_CHARS])
 
-    versions = db.execute("SELECT name, status, deadline FROM es_versions WHERE offer_id = ?", (oid,)).fetchall()
-    if versions:
-        parts.append("【这家公司的 ES】\n" + "\n".join(
-            f"- {v['name']}：{v['status']}" + (f"，提出期限 {v['deadline']}" if v["deadline"] else "") for v in versions))
+    if es := es_brief(db, oid, base_es):
+        parts.append(es)
 
     questions = db.execute(
         "SELECT question, note, asked FROM interview_questions WHERE offer_id = ? ORDER BY asked, starred DESC, id LIMIT 30", (oid,)
@@ -144,6 +148,34 @@ def offer_brief(db: sqlite3.Connection, offer: dict) -> str:
             if q["asked"] else f"- [还没问] {q['question']}"
             for q in questions))
     return "\n\n".join(parts)
+
+
+def es_brief(db: sqlite3.Connection, offer_id: int | None, base: bool = True) -> str:
+    """The user's ES as prompt text: the base version of each entry sheet (what the user writes of themself, private
+    fields left out, see _profile), the versions linked to this offer with their content where it differs from the base,
+    and what the analyzed 其他资料 of the entry sheet page say. offer_id None: no company's versions; base False: only
+    those versions."""
+    sheets = db.execute(
+        "SELECT s.id, s.title, MIN(v.id) AS base_id FROM entry_sheets s JOIN es_versions v ON v.sheet_id = s.id"
+        " GROUP BY s.id ORDER BY s.id").fetchall()
+    blocks = []
+    for s in sheets:
+        of = f"「{s['title']}」" if len(sheets) > 1 else ""
+        base_text = _profile(db, s["id"], s["base_id"], 0)
+        if base and base_text:
+            blocks.append(f"【求职者的 ES{of}·基础版】\n{base_text}")
+        for v in db.execute("SELECT id, name, status, deadline FROM es_versions WHERE sheet_id = ? AND offer_id = ? AND id != ?"
+                            " ORDER BY id", (s["id"], offer_id, s["base_id"])):
+            text = _profile(db, s["id"], v["id"], 0)
+            blocks.append(f"【求职者为这家公司写的 ES{of}·版本「{v['name']}」（{v['status']}"
+                          + (f"，提出期限 {v['deadline']}" if v["deadline"] else "") + "）】\n"
+                          + ("内容与基础版相同" if text == base_text else text or "（还没写内容）"))
+    text = "\n\n".join(blocks)
+    if len(text) > ES_CHARS:
+        text = text[:ES_CHARS] + "\n……（后面省略）"
+    if base and (notes := es_notes(db, ES_NOTES_CHARS)):
+        text += "\n\n【求职者的其他资料（ES 页面上传的成绩证明、证书、自我介绍视频等，AI 分析的摘要）】\n" + notes
+    return text.strip()
 
 
 def thread_list(db: sqlite3.Connection, offer_id: int) -> list[dict]:
@@ -163,11 +195,12 @@ def fetch_thread(db: sqlite3.Connection, offer_id: int, thread_id: int) -> dict:
     return dict(row)
 
 
-def files_of(db: sqlite3.Connection, chat_ids: list[int]) -> dict[int, list[dict]]:
-    """The files of these messages: chat id -> its files in the order they were sent."""
+def files_of(db: sqlite3.Connection, chat_ids: list[int], prefix: str = "offer") -> dict[int, list[dict]]:
+    """The files of these messages: chat id -> its files in the order they were sent. prefix "global": of the 询问 AI
+    page (global_chat.py), whose tables are named the same way."""
     out: dict[int, list[dict]] = {}
     if chat_ids:
-        for r in db.execute(f"SELECT * FROM offer_chat_files WHERE chat_id IN ({','.join('?' * len(chat_ids))}) ORDER BY id", chat_ids):
+        for r in db.execute(f"SELECT * FROM {prefix}_chat_files WHERE chat_id IN ({','.join('?' * len(chat_ids))}) ORDER BY id", chat_ids):
             out.setdefault(r["chat_id"], []).append(dict(r))
     return out
 
@@ -234,13 +267,13 @@ def _file_parts(f: dict, asked: bool, pieces: int, can_see: bool) -> tuple[str, 
     return f"【附件图片「{name}」，见图】", pics
 
 
-def ai_messages(db: sqlite3.Connection, thread_id: int, can_see: bool) -> list[dict]:
+def ai_messages(db: sqlite3.Connection, thread_id: int, can_see: bool, prefix: str = "offer") -> list[dict]:
     """The latest turns of the conversation, its last message the question asked, with their files: documents as text,
     images as pictures (message["images"], see llm.py): all of the question's, those of earlier ones while they fit."""
     rows = [dict(r) for r in db.execute(
-        "SELECT id, role, content FROM (SELECT id, role, content FROM offer_chats WHERE thread_id = ? ORDER BY id DESC LIMIT ?)"
+        f"SELECT id, role, content FROM (SELECT id, role, content FROM {prefix}_chats WHERE thread_id = ? ORDER BY id DESC LIMIT ?)"
         " ORDER BY id", (thread_id, HISTORY_MESSAGES + 1))]
-    files = files_of(db, [r["id"] for r in rows])
+    files = files_of(db, [r["id"] for r in rows], prefix)
     out, budget = [], HISTORY_PIECES
     for i in range(len(rows) - 1, -1, -1):  # the latest first: the pictures of the latest questions go along
         r, asked = rows[i], i == len(rows) - 1

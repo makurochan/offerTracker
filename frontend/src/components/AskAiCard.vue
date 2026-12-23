@@ -21,14 +21,30 @@ import OfferFilePicker from './OfferFilePicker.vue'
 // is in the address (?c=id), so a reload keeps it; without one the latest opens. One still being answered when it is
 // opened is waited for. A question can carry images and documents: picked (📎, also from the company's 文档), pasted
 // (a screenshot) or dropped on the conversation.
-const props = defineProps({ offer: { type: Object, required: true } })
+// Without an offer it is the 询问 AI page (views/Ask.vue, global_chat.py): conversations about the whole job hunt, which
+// the AI answers from an overview of every company; files come from this computer only and there is no 加入要问的事.
+const props = defineProps({ offer: { type: Object, default: null } })
 const emit = defineEmits(['update:offer'])
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 
 const POLL_MS = 2500
-const SUGGESTIONS = ['next', 'interview', 'risks', 'followUp']
+const SUGGESTIONS = { offer: ['next', 'interview', 'risks', 'followUp'], all: ['week', 'deadlines', 'priority', 'compare'] }
+const chats = computed(() => {
+  const id = props.offer?.id
+  return id == null
+    ? { list: api.listChats, get: api.getChat, ask: api.askChat, remove: api.deleteChat, file: (f) => `/api/chats/files/${f.id}` }
+    : {
+        list: () => api.listOfferChats(id),
+        get: (thread) => api.getOfferChat(id, thread),
+        ask: (text, thread, files) => api.askOfferChat(id, text, thread, files),
+        remove: (thread) => api.deleteOfferChat(id, thread),
+        file: (f) => `/api/offers/${id}/chats/files/${f.id}`,
+      }
+})
+const suggestions = computed(() => (props.offer ? SUGGESTIONS.offer : SUGGESTIONS.all))
+const suggestion = (k) => t(props.offer ? `offerDetail.ask.suggest.${k}` : `ask.suggest.${k}`)
 const threads = ref([])
 const activeId = ref(null) // the open conversation; null = a new one
 const messages = ref([])
@@ -53,7 +69,7 @@ const FILES_MB = 25
 const ACCEPT = `${IMAGE_TYPES.join(',')},${DOC_ACCEPT}`
 const attached = ref([]) // {file, name, type, size, url: an image's preview}
 const choosing = ref(false) // picking from the company's 文档
-const fileUrl = (f) => `/api/offers/${props.offer.id}/chats/files/${f.id}`
+const fileUrl = (f) => chats.value.file(f)
 const isImage = (f) => (f.mime ?? f.type).startsWith('image/')
 
 function attach(list) {
@@ -129,7 +145,7 @@ onBeforeUnmount(() => {
 
 async function loadThreads() {
   try {
-    threads.value = await api.listOfferChats(props.offer.id)
+    threads.value = await chats.value.list()
   } catch (e) {
     toast(e.message, 'err')
   }
@@ -154,7 +170,7 @@ async function open(id) {
 async function refresh(id) {
   clearTimeout(timer)
   try {
-    const view = await api.getOfferChat(props.offer.id, id)
+    const view = await chats.value.get(id)
     if (!alive || activeId.value !== id) return
     messages.value = view.messages
     threads.value = view.threads
@@ -167,7 +183,7 @@ async function refresh(id) {
   }
 }
 
-watch(() => props.offer.id, async () => {
+watch(() => props.offer?.id, async () => {
   await loadThreads()
   // the conversation in the address, else the latest one (threads come latest first); none yet: a new one
   const wanted = Number(route.query.c)
@@ -187,7 +203,7 @@ async function ask(text = draft.value) {
   scrollDown()
   try {
     const attachments = await Promise.all(files.map(async (f) => ({ name: f.name, type: f.type, data: await base64(f.file) })))
-    const view = await api.askOfferChat(props.offer.id, question, from, attachments)
+    const view = await chats.value.ask(question, from, attachments)
     forget(files) // the stored ones show from now on
     if (!alive) return
     threads.value = view.threads
@@ -238,7 +254,7 @@ function fit() {
 async function remove(th) {
   if (!(await confirmDialog(t('offerDetail.ask.deleteConfirm', { title: th.title }), { title: t('offerDetail.ask.delete'), okText: t('common.delete'), danger: true }))) return
   try {
-    threads.value = await api.deleteOfferChat(props.offer.id, th.id)
+    threads.value = await chats.value.remove(th.id)
     if (activeId.value === th.id) open(null)
   } catch (e) {
     toast(e.message, 'err')
@@ -305,10 +321,10 @@ async function copy(text) {
         <div v-if="activeId == null && waiting === null" class="welcome">
           <span class="avatar big" aria-hidden="true">✦</span>
           <h3>{{ $t('offerDetail.ask.title') }}</h3>
-          <p class="muted">{{ $t('offerDetail.ask.welcome', { company: offer.company }) }}</p>
+          <p class="muted">{{ offer ? $t('offerDetail.ask.welcome', { company: offer.company }) : $t('ask.welcome') }}</p>
           <div class="chips">
-            <button v-for="k in SUGGESTIONS" :key="k" class="chip" type="button" @click="ask($t(`offerDetail.ask.suggest.${k}`))">
-              {{ $t(`offerDetail.ask.suggest.${k}`) }}
+            <button v-for="k in suggestions" :key="k" class="chip" type="button" @click="ask(suggestion(k))">
+              {{ suggestion(k) }}
             </button>
           </div>
         </div>
@@ -339,7 +355,7 @@ async function copy(text) {
                 <div class="meta muted">
                   <span>{{ m.model }} · {{ formatFullTime(m.created_at) }}</span>
                   <button class="link" type="button" @click="copy(m.content)">{{ $t('offerDetail.ask.copy') }}</button>
-                  <button class="link" type="button" :title="$t('offerDetail.ask.addToAskTip')" @click="addToAsk(m, $event)">
+                  <button v-if="offer" class="link" type="button" :title="$t('offerDetail.ask.addToAskTip')" @click="addToAsk(m, $event)">
                     + {{ $t('offerDetail.ask.addToAsk') }}
                   </button>
                 </div>
@@ -375,7 +391,7 @@ async function copy(text) {
             </div>
           </div>
           <div class="row">
-            <AttachButton compact :accept="ACCEPT" @files="attach" @company="choosing = true" />
+            <AttachButton compact :local-only="!offer" :accept="ACCEPT" @files="attach" @company="choosing = true" />
             <textarea
               ref="input" v-model="draft" rows="1" maxlength="4000" :placeholder="$t('offerDetail.ask.placeholder')"
               @keydown="onKey" @input="fit" @paste="onPaste"
@@ -393,7 +409,7 @@ async function copy(text) {
       </form>
     </section>
 
-    <OfferFilePicker v-if="choosing" :offer-id="offer.id" :files="attached" @pick="attach" @close="choosing = false" />
+    <OfferFilePicker v-if="choosing && offer" :offer-id="offer.id" :files="attached" @pick="attach" @close="choosing = false" />
 
     <AskToQuestions
       v-if="picking" :offer="offer" :items="picking.items" :from-selection="picking.fromSelection"

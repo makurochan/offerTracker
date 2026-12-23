@@ -554,15 +554,16 @@ def get_analysis(db: sqlite3.Connection, offer_id: int) -> dict | None:
     if m := out.get("mypage"):
         card = db.execute("SELECT mypage_url, mypage_account, mypage_password FROM offers WHERE id = ?", (offer_id,)).fetchone()
         out["mypage"] = {**m, "differs": [k for k in MYPAGE_FIELDS if m[k] and card and card[f"mypage_{k}"] != m[k]]}
-    # a to-do with a date can be put on the calendar: on_calendar = "added" (by its button, the 日程 is still there),
-    # "exists" (the calendar has it already) or None; draft = the 日程 it would make, what the user checks before adding it
+    # every to-do can be put on the calendar: on_calendar = "added" (by its button, the 日程 is still there), "exists" (the
+    # calendar has it already: only one with a date can tell) or None; draft = the 日程 it would make, what the user checks
+    # before adding it (one without a date: on the day advised or today, undated, the user picks the day)
     ids = {h["id"] for h in have}
     for a in out["actions"]:
         sched = action_schedule(a)
-        a["on_calendar"] = (None if sched is None else "added" if a.get("schedule_id") in ids
+        a["on_calendar"] = ("added" if a.get("schedule_id") in ids else None if sched is None
                             else "exists" if any(same_schedule(h, sched) or (not sched["all_day"] and h["start_at"] == sched["start_at"])
                                                  for h in have) else None)
-        a["draft"] = sched if sched and a["on_calendar"] is None else None
+        a["draft"] = (sched or undated_schedule(a, now)) if a["on_calendar"] is None else None
     return out
 
 
@@ -585,6 +586,13 @@ def action_schedule(a: dict) -> dict | None:
             "start_at": f"{due[:10]}T00:00:00" if all_day else f"{due[:16]}:00", "end_at": None, "all_day": all_day,
             "due": a["kind"] != "attend",  # the time of the interview itself, otherwise what it has to be done by
             "location": "", "url": a.get("url") or "", "note": a.get("detail") or ""}
+
+
+def undated_schedule(a: dict, now: datetime) -> dict:
+    """The 日程 a to-do without a due date is offered as: a 截止 on the day the company advises (advised), else today;
+    undated tells the page the day is only a guess for the user to set."""
+    day = a.get("advised") or now.date().isoformat()
+    return {**action_schedule({**a, "due": day[:10]}), "undated": True}
 
 
 def stored_action(a: dict) -> dict:
@@ -798,8 +806,9 @@ def decide_schedule(db: sqlite3.Connection, offer_id: int, schedule_id: str, op:
 @router.post("/offers/{offer_id}/analysis/actions/{action_id}/schedule")
 def schedule_action(offer_id: int, action_id: str, edited: ScheduleIn | None = Body(None),
                     db: sqlite3.Connection = Depends(get_db)):
-    """Puts a to-do that has a date on the 日程 tab (a deadline, or the test / interview at that time; the body = the 日程 as
-    the user checked and corrected it, its draft otherwise); schedule_id = the new 日程. Returns the analysis."""
+    """Puts a to-do on the 日程 tab (a deadline, or the test / interview at that time; the body = the 日程 as the user
+    checked and corrected it, its draft otherwise: a to-do without a date needs the body, whose day the user picked);
+    schedule_id = the new 日程. Returns the analysis."""
     analysis = get_analysis(db, offer_id)
     if analysis is None:
         raise HTTPException(404, detail={"code": "analyze.not_found"})
@@ -807,10 +816,11 @@ def schedule_action(offer_id: int, action_id: str, edited: ScheduleIn | None = B
     if action is None:
         raise HTTPException(404, detail={"code": "analyze.action_not_found"})
     sched = action_schedule(action)
-    if sched is None:
+    if sched is None and edited is None:
         raise HTTPException(400, detail={"code": "analyze.action_no_due"})
     if action["on_calendar"] is None:
-        sched["note"] = sched["note"][:5000]
+        if edited is None:
+            sched["note"] = sched["note"][:5000]
         action["schedule_id"] = insert_schedule(db, offer_id, edited or ScheduleIn(**{k: sched[k] for k in SCHEDULE_KEYS}))
     write_analysis(db, offer_id, analysis)  # commits, the new 日程 with it
     return get_analysis(db, offer_id)

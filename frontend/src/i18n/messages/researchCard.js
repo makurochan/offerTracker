@@ -75,6 +75,7 @@ export default {
     housingMissing: '各网站未找到相关信息',
     officialSite: '官网 ↗',
     relativeTitle: '以「{company}」的 {bench} 分为 100 分换算；原始分 {total}',
+    noTotal: '没有查到薪资数据，不计算总分（各维度的评分见下方）',
     dispatch: {
       yes: '⚠ 派遣 / SES',
       no: '非派遣',
@@ -248,6 +249,7 @@ export default {
     housingMissing: 'Not found on any site',
     officialSite: 'Official site ↗',
     relativeTitle: 'Scaled so that {company} ({bench}) = 100; raw score {total}',
+    noTotal: 'No total score: no salary data was found (see the individual scores below)',
     dispatch: {
       yes: '⚠ Dispatch / SES',
       no: 'Not dispatch',
@@ -421,6 +423,7 @@ export default {
     housingMissing: 'どのサイトにも記載がありません',
     officialSite: '公式サイト ↗',
     relativeTitle: '「{company}」の {bench} 点を 100 点として換算；元の点数 {total}',
+    noTotal: '給与データが見つからないため、総合点は算出していません（項目別の点数は下に表示）',
     dispatch: {
       yes: '⚠ 派遣 / SES',
       no: '派遣ではない',
