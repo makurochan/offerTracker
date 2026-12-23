@@ -29,7 +29,7 @@ async function submit() {
 
 <template>
   <Modal :title="$t('analyze.checkTitle')" width="620px" @close="emit('close')">
-    <p class="tip">{{ draft.undated ? $t('analyze.checkTipUndated') : $t('analyze.checkTip') }}</p>
+    <p v-if="!draft.undated" class="tip">{{ $t('analyze.checkTip') }}</p>
     <form @submit.prevent="submit">
       <ScheduleFields :form="form" autofocus />
     </form>

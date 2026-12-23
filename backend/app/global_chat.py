@@ -19,9 +19,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from .analyze import analysis_dict
 from .database import get_db, now_iso
 from .i18n import get_lang, output_rule
-from .llm import active_provider
-from .offer_chat import ai_messages, es_brief, files_of, offer_brief, remove_files, save_files
-from .research import SALARY_MARK, ResearchError, _chat, benchmark, model_name, relative_score
+from .offer_chat import ai_messages, chat_ai, es_brief, files_of, offer_brief, remove_files, save_files
+from .research import SALARY_MARK, ResearchError, _chat, benchmark, relative_score
 from .schedules import DEAD_STATUSES, NOTE_LANG, WEEKDAYS, schedule_dict
 from .schemas import ACTIVE_STATUSES, STATUS_LABELS, ChatIn
 from .uploads import serve
@@ -232,6 +231,7 @@ def ask(payload: ChatIn, db: sqlite3.Connection = Depends(get_db), lang: str = D
     comes in this response -> thread_view."""
     if payload.thread_id is not None:
         thread_id = fetch_thread(db, payload.thread_id)["id"]
+    provider, model = chat_ai(db, payload)
     saved = save_files(payload.attachments)  # a file refused: nothing else happens
     if payload.thread_id is None:
         now = now_iso()
@@ -256,10 +256,9 @@ def ask(payload: ChatIn, db: sqlite3.Connection = Depends(get_db), lang: str = D
         system = PROMPT.format(today=today.date().isoformat(), weekday=WEEKDAYS[today.weekday()],
                                note_lang=NOTE_LANG[lang]) + output_rule(lang)
         system += "\n\n===== 资料 =====\n" + brief(db, thread_id)
-        model = model_name()
         try:
-            messages = ai_messages(db, thread_id, can_see=active_provider() != "deepseek", prefix="global")
-            out = _chat([{"role": "system", "content": system}, *messages], model, temperature=0.4)
+            messages = ai_messages(db, thread_id, can_see=provider != "deepseek", prefix="global")
+            out = _chat([{"role": "system", "content": system}, *messages], model, temperature=0.4, call={"provider": provider})
             text = str(out.get("text") or "").strip()
             if not text:
                 raise HTTPException(502, detail={"code": "errors.chat_empty"})

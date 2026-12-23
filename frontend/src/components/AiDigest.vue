@@ -33,7 +33,8 @@ const when = (iso, allDay) => `${iso.slice(5, 10).replace('-', '/')}${allDay || 
         <span class="dot" />
         <span class="kind">{{ $t(`analyze.kind.${a.kind}`) }}</span>
         <span class="title">{{ a.title }}</span>
-        <span v-if="a.confirmed_at" class="ok">✓ {{ $t('analyze.confirmed') }}</span>
+        <span v-if="a.ignored_at" class="muted">{{ $t('analyze.ignored') }}</span>
+        <span v-else-if="a.confirmed_at" class="ok">✓ {{ $t('analyze.confirmed') }}</span>
         <span v-else-if="countdown(a)" class="cd num" :class="[countdown(a).level, { soft: countdown(a).soft }]" :title="$t('analyze.countdown.tip')">⏱ {{ countdown(a).text }}</span>
       </li>
       <li

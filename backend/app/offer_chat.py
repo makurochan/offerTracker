@@ -26,14 +26,13 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
 
 from .analyze import get_analysis
-from .database import IMAGES_DIR, get_db, now_iso
+from .database import IMAGES_DIR, get_db, get_settings, now_iso
 from .doctext import DOC_TYPES, DocTextError, extract
 from .i18n import get_lang, output_rule
-from .llm import active_provider
+from .llm import ready, unready_error
 from .entry_sheets import _profile
 from .media import IMAGE_TYPES, MediaError, _jpegs, es_notes
-from .research import (SALARY_MARK, ResearchError, _chat, _first_hand, _offer_context, _postings, load_report,
-                       model_name)
+from .research import SALARY_MARK, ResearchError, _chat, _first_hand, _offer_context, _postings, load_report
 from .schedules import NOTE_LANG, WEEKDAYS, offer_schedules
 from .schemas import STATUS_LABELS, ChatIn
 from .uploads import serve
@@ -119,11 +118,12 @@ def offer_brief(db: sqlite3.Connection, offer: dict, base_es: bool = True) -> st
     if analysis := get_analysis(db, oid):
         lines = [f"概要：{analysis['summary']}"] if analysis.get("summary") else []
         for a in analysis.get("actions", []):
-            done = "已完成" if a.get("confirmed_at") else "未完成"
+            done = "求职者已忽略" if a.get("ignored_at") else "已完成" if a.get("confirmed_at") else "未完成"
             due = f"，期限 {a['due']}" if a.get("due") else ""
             lines.append(f"- 待办[{done}，{a.get('priority', '')}{due}] {a['title']}：{(a.get('detail') or '')[:300]}")
         for w in analysis.get("waiting", []):
-            confirmed = "（已确认）" if w in (analysis.get("waiting_confirmed") or {}) else ""
+            confirmed = ("（求职者已忽略）" if w in (analysis.get("waiting_ignored") or {})
+                         else "（已确认）" if w in (analysis.get("waiting_confirmed") or {}) else "")
             lines.append(f"- 在等对方{confirmed}：{w}")
         if lines:
             parts.append(f"【往来消息和邮件的 AI 分析（{analysis.get('created_at', '')[:16]}）】\n" + "\n".join(lines))
@@ -186,6 +186,17 @@ def thread_list(db: sqlite3.Connection, offer_id: int) -> list[dict]:
         "SELECT t.id, t.title, t.created_at, t.updated_at, COUNT(c.id) AS count FROM offer_chat_threads t"
         " LEFT JOIN offer_chats c ON c.thread_id = t.id WHERE t.offer_id = ? GROUP BY t.id ORDER BY t.updated_at DESC, MAX(c.id) DESC, t.id DESC",
         (offer_id,))]
+
+
+def chat_ai(db: sqlite3.Connection, payload: ChatIn) -> tuple[str, str]:
+    """(provider, model) a question goes to: the AI picked next to the question box, else the one of the settings page
+    (a provider picked without a model: the settings page's model of it). One without its key or login is refused."""
+    settings = get_settings(db)
+    provider = payload.provider or settings["ai_provider"]
+    if not ready(provider):
+        code, params = unready_error(provider)
+        raise HTTPException(400, detail={"code": code, "params": params})
+    return provider, payload.model or settings[f"{provider}_model"]
 
 
 def fetch_thread(db: sqlite3.Connection, offer_id: int, thread_id: int) -> dict:
@@ -322,6 +333,7 @@ def ask(offer_id: int, payload: ChatIn, db: sqlite3.Connection = Depends(get_db)
     offer = fetch_offer(db, offer_id)
     if payload.thread_id is not None:
         thread_id = fetch_thread(db, offer_id, payload.thread_id)["id"]
+    provider, model = chat_ai(db, payload)
     saved = save_files(payload.attachments)  # a file refused: nothing else happens
     if payload.thread_id is None:
         now = now_iso()
@@ -347,10 +359,9 @@ def ask(offer_id: int, payload: ChatIn, db: sqlite3.Connection = Depends(get_db)
         system = PROMPT.format(company=offer["company"], today=today.date().isoformat(), weekday=WEEKDAYS[today.weekday()],
                                note_lang=NOTE_LANG[lang]) + output_rule(lang)
         system += "\n\n===== 资料 =====\n" + offer_brief(db, offer)
-        model = model_name()
         try:
-            messages = ai_messages(db, thread_id, can_see=active_provider() != "deepseek")
-            out = _chat([{"role": "system", "content": system}, *messages], model, temperature=0.4)
+            messages = ai_messages(db, thread_id, can_see=provider != "deepseek")
+            out = _chat([{"role": "system", "content": system}, *messages], model, temperature=0.4, call={"provider": provider})
             text = str(out.get("text") or "").strip()
             if not text:
                 raise HTTPException(502, detail={"code": "errors.chat_empty"})

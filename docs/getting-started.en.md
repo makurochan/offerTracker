@@ -3143,11 +3143,11 @@ While research runs, a progress area appears at the top of the card:
   |---|---|
   | Preparing | Just started |
   | Searching the web | Searches the web for the company with a fixed set of Japanese keywords (company overview, new-grad starting pay and bonus, housing allowance and company housing, overtime and leave, turnover rate, promotion, reviews, whether it is a dispatch company, etc.); once the official site is found, searches 3 more times within it |
-  | Crawling the official site | Once the official site is found, reads its company overview, recruiting, benefits and similar pages (up to 14 pages). Skipped if the official site could not be determined |
+  | Crawling the official site | Once the official site is found, reads its company overview, recruiting, benefits and similar pages (up to 24 pages, at most 6 of them about products and business), including a separate recruiting subdomain such as recruit. or the company's own recruiting site on another domain; recruiting pages elsewhere that the site links to are noted and read first in the next stage. Skipped if the official site could not be determined |
   | Fetching pages | Reads the job site, review site and other pages found by search (keeps up to 30 pages; pages that do not mention this company are dropped) |
   | Extracting facts from pages | The AI goes through the pages one by one and extracts facts about this company |
   | Writing the report | The AI combines all the facts into a report; this step usually takes the longest |
-  | Following up required items (pay / allowances / bonus / housing: extra search + AI) | Appears only when any of the four items monthly pay, allowances, bonus or housing could not be found: one more round of searches for the missing items, another batch of pages, and one more question to the AI |
+  | Following up missing items (official site first, then other sites: extra search + AI) | Appears only when monthly pay, allowances, bonus, housing, hours and leave, turnover and tenure, or the review rating could not be found: the missing items are searched for on the official site first, then on other sites, and the AI is asked once more. If a score item still has no figure at all after that, the AI writes more specific searches from clues such as the representative, location and business, and one more round follows |
 
 - On the right are the percentage, "3:05 elapsed" and "about 1:20 left" (minutes:seconds). The estimate is based on the average time of previous successful research runs (a set of defaults is used when there are none yet) and is only a guide. The progress bar only moves forward, never back.
 - Below the progress bar is "AI conversation", with a counter such as "5/31 done" next to it (it appears only after the AI starts reading pages). It shows in real time everything sent to the AI, the AI's reasoning and its answers, and scrolls automatically to the latest content. The four buttons above it, "All", "Report", "Page extraction" and "Failed", filter it. You can only watch here; you cannot ask the AI follow-up questions. If it makes no sense to you, you can ignore it; it just lets you see what the AI is doing (see "AI log" below for what each part means).
@@ -3208,13 +3208,20 @@ The two hourly rates are calculated separately:
 
 Below the cards are a few lines of small text:
 
-- "Pay data: Web sources (summarised by (AI name))" or "Pay data: No salary data found". Pay uses only the figures on web pages found by search.
+- "Pay data: …": where the monthly pay comes from. The first one found in this order is used; a small tag next to the card title and next to the pay score also shows it:
+  1. the company's official site (tag "Official site");
+  2. the tier for your education level in this offer's job posting (tag "Job posting"; the next lower level when yours is missing, and the line says which);
+  3. a new-grad recruiting page on a site such as マイナビ (no tag);
+  4. the monthly pay the company wrote in its offer title or messages, such as 「月給30万～」 (tag "Company message", for reference);
+  5. the lowest monthly pay of a mid-career posting, or an early monthly pay given in a review (tags "Mid-career, reference" and "Review, reference").
+  - With 4 or 5, a highlighted line above the summary says that the pay part of the score is for reference only, and the pay is not filled into the offer. When nothing is found it shows "No salary data found"; the app never makes up a figure.
+  - Bonus months are taken in the same order: official site, job posting, new-grad recruiting page.
 - "Benchmark: 厚生労働省 令和7年賃金構造基本統計調査 (base pay only, excluding overtime and bonus)": the source of the national new-grad average used for comparison (shown only when the base pay was found).
 - If this offer has synced job postings that include monthly pay, it shows "Monthly pay in this position's posting: …" (when there are several postings, the one with the highest monthly pay is used), followed by:
   - ", the same as found on the web" (less than 3% apart);
   - "; the … found on the web differs by …. Go by what the company tells you." (3% or more apart; at 10% or more this line turns a conspicuous color);
   - "; no verifiable monthly pay was found on the web".
-  - This line is only a reminder to double-check; it does not affect the score.
+  - This line is only a reminder to double-check; it does not itself affect the score.
 - **Number check**: the app checks every number used in the scores against the original text of its source page.
   - When everything matches: "All 12 numbers used in the scores were found in the source text."
   - When some do not match: "2 of 12 numbers could not be found in their source text, so they are not shown or scored:", followed by a list of which number it is, its original value and the reason. There are four reasons: "the number is not in the source text", "no source given", "the source is only the search AI's account, not the page itself", and "not in the official site or a new-grad posting; only mid-career postings, reviews or an estimate give it".
@@ -3239,7 +3246,7 @@ Below the pay cards are six score items, each scored 0–10, each with a score b
 |---|---|---|
 | Salary | 25% | Always calculated from data; see "How the salary score is calculated" below |
 | Work-life balance | 20% | Calculated from data when any of average monthly overtime, annual holidays, or paid leave taken (rate or days) was found; judged by the AI when none was |
-| Stability | 20% | Calculated from data when any of 3-year turnover (or annual turnover), average tenure, or employee count was found; judged by the AI when none was |
+| Stability | 20% | Calculated from data when any of 3-year turnover (or the share of the last 3 years' new grads who left, or annual turnover), average tenure, or employee count was found; judged by the AI when none was |
 | Growth outlook | 15% | Judged by the AI: industry position, and how complete the training and promotion systems are |
 | Reputation & culture | 15% | Calculated from data when an overall rating (out of 5) from a review site was found; otherwise judged by the AI |
 | Foreigner-friendliness | 5% | Judged by the AI: number of foreign employees, language environment, visa support; not scored when the sources say nothing at all about foreign employees |
@@ -3253,6 +3260,7 @@ For items calculated from data, each number is converted to a sub-score from 0 t
 | Paid leave taken (%) | Work-life balance | 20 → 1, 40 → 4, 55 → 6, 70 → 9, 85 → 10 |
 | Paid leave taken (days) | Work-life balance | 5 → 2, 8 → 5, 10 → 7, 13 → 9, 16 → 10 |
 | 3-year turnover (%) | Stability | 5 → 10, 10 → 9, 20 → 7, 32 → 5, 45 → 2, 60 → 0 |
+| New grads of the last 3 years who left (%) | Stability | 3 → 10, 6 → 9, 12 → 7, 19 → 5, 27 → 2, 36 → 0 |
 | Annual turnover (%) | Stability | 1 → 10, 3 → 9.5, 5 → 8, 10 → 5, 15 → 3, 25 → 0 |
 | Average tenure (years) | Stability | 2 → 0, 5 → 4, 8 → 6, 12 → 8, 15 → 9.5, 18 → 10 |
 | Employees | Stability | 10 → 1, 50 → 3, 100 → 4.5, 300 → 6.5, 500 → 7.5, 1000 → 9, 3000 → 10 |
@@ -3260,7 +3268,8 @@ For items calculated from data, each number is converted to a sub-score from 0 t
 
 Additional notes:
 
-- When both the paid leave rate and paid leave days are found, only the rate is used; when both 3-year turnover and annual turnover are found, only 3-year turnover is used, so the same thing is not counted twice.
+- When both the paid leave rate and paid leave days are found, only the rate is used; when more than one of 3-year turnover, the share of the last 3 years' new grads who left, and annual turnover is found, only the first of them is used, so the same thing is not counted twice.
+- The share of the last 3 years' new grads who left is worked out by the app: leavers (離職者数) ÷ new-grad hires (新卒採用者数) over the latest 3 years a page gives. It is not used for fewer than 5 hires in total. Recent hires have not been there long, so it comes out lower than 3-year turnover and has stricter reference points.
 - For the review rating, the company-wide overall rating on OpenWork takes priority: if an OpenWork page was read, it is used; only otherwise is another review site's rating used. The reason states which site it came from.
 - When the job posting states annual holidays or average monthly overtime (job postings synced from OfferBox), the figures in the job posting are used directly.
 - When the company name is followed by a division (for example "株式会社〇〇　△△事業部"), the legal entity's name "株式会社〇〇" is searched as well. Numbers the division does not publish itself are taken from the same legal entity as a whole or its other divisions, and are scored too. The cards and scores concerned are marked "Same company, reference", and a line below the cards says which numbers they are. They are not the division's official terms, so confirm them in the interview.
@@ -3538,14 +3547,13 @@ Actions at the bottom of the card:
 
 | Button | When it appears | What it does |
 |---|---|---|
-| "View message" / "View mail" | The to-do came from a particular message or mail | Jumps to the "Messages" or "Mail" tab, expands and scrolls to that item automatically, and flashes it to show where it is |
+| The "From" line | Tells where the to-do comes from: "Mail" + date + subject, "Message" + date + its first words, or "Video" etc. + file name. When the original was deleted or assigned to another company it says it is no longer under this company | Click it to jump to the "Messages" or "Mail" tab, expand and scroll to that item and flash it; for a video or another file it jumps to the "Images / Videos" tab |
 | "Open link ↗" | The original text has a link to open for this task | Opens it in a new tab |
-| "View video" | The to-do came from video analysis | Jumps to the "Images / Videos" tab |
 | **AI reply** | The kind is "Reply" and the source is a message or mail the company sent | Opens the AI reply window; see [11-7 Replying, forwarding and composing](#11-7-replying-forwarding-and-composing) |
 | **✦ AI mail** | The kind is "Contact"; or a to-do from video analysis whose kind is "Reply" | Opens the mail compose window and lets the AI draft it; see [11-7 Replying, forwarding and composing](#11-7-replying-forwarding-and-composing) |
 | **✎ Continue draft** | A draft has already been saved for this to-do (replaces the two buttons above) | Opens the saved draft so you can keep writing |
 | **📅 Add to schedule** | The to-do is not in your schedule yet. For a to-do without a date the window fills in the advised day (or today); change it to the day you plan to do it | Opens the "Check the schedule" window; see "Adding schedule entries to your schedule" below |
-| **Got it** | The to-do is not confirmed yet | See below |
+| **Ignore** | The to-do is still open | Nothing to do here (the AI got it wrong, or it does not apply to you): it goes into "N ignored" at the end of the list, with no countdown, and no longer counts as open or reminds you. A later analysis that lists it again keeps it ignored. Open it and click **Restore** to put it back |
 
 When the to-do is already in your schedule, the card shows its status instead of the "Add to schedule" button:
 
@@ -3554,13 +3562,13 @@ When the to-do is already in your schedule, the card shows its status instead of
 
 **Finishing a to-do**
 
-1. Once you have read and dealt with it, click **Got it** at the bottom right of the card (hovering shows "Click when you have read this one: the card folds, and you can open it again any time").
-2. The card folds into one line and moves under the "✓ N confirmed" group at the bottom of the list, showing "✓ Confirmed" (hover to see when you confirmed it). The "to confirm" count goes down accordingly.
+1. A to-do card has no separate confirm button. Click **📅 Add to schedule** to put it in your schedule and it is confirmed with it (from then on the schedule entry reminds you); click **Ignore** for one you do not need to do.
+2. Once added to the schedule, the card folds into one line and moves under the "✓ N confirmed" group at the bottom of the list, showing "✓ Confirmed" (hover to see when you confirmed it). The "to confirm" count goes down accordingly.
 
    ![Confirmed to-dos folded at the bottom of the list](images/guide/ch10-todo-confirmed.png)
 
 3. To see the content again, click "Show"; when you are done, click "Fold".
-4. If you clicked by mistake, expand it and click **Undo**; it goes back to the unconfirmed to-dos.
+4. To put it back among the open to-dos, expand it and click **Undo** (**Restore** for an ignored one).
 
 "Got it" is only a mark for yourself, meaning "I know about this / I've handled it". It does not notify the company and does not change the offer's status.
 
@@ -3603,7 +3611,7 @@ The entries the AI finds are only candidates. They do not go into your schedule 
 5. Click **Add to schedule** to save (the button shows "Saving…" while saving); click **Cancel** to do nothing.
 6. After saving, the window closes:
    - The schedule card folds into one line showing "✓ Added to schedule" and a "View schedule" link.
-   - The to-do card does not fold; its title line gains "✓ Added to schedule" and a "View schedule" link, and the "📅 Add to schedule" button disappears.
+   - The to-do is marked "✓ Done" at the same time and its card folds into the done group; its title line shows "✓ Added to schedule" and a "View schedule" link, and the "📅 Add to schedule" button disappears. From then on the schedule entry reminds you; the entry itself is not marked done. To put the to-do back on the list, click "Show" and then "Undo".
    - The entry appears on this company's "Schedule" tab.
 
    ![Added and ignored schedule entries](images/guide/ch10-schedule-added.png)
@@ -3625,6 +3633,7 @@ The entries the AI finds are only candidates. They do not go into your schedule 
 
 - After reading one, you can click **Got it** on the right of that line; the line fades, moves toward the end and shows "✓ Confirmed".
 - Click **Undo** to take it back.
+- For something you no longer need to wait for, click **Ignore**: the line shows "Ignored" and moves to the end; click **Restore** to take it back.
 
 If a later analysis finds that what you were waiting for has come through, it removes the item from the list.
 

@@ -30,8 +30,10 @@ from .mail_style import example_part, learn_soon, record_sample, style_prompt
 from .mailbox import MailError
 from .analyze import analyze_offer, claimed, find_action, get_analysis, save_analysis, set_confirmed
 from .research import ResearchError, _chat, model_name
-from .schedules import unavailable_lines
-from .schemas import OutboxDraftIn, OutboxIn, ReplyDraftIn
+from .i18n import get_lang, output_rule
+from .offer_chat import offer_brief
+from .schedules import NOTE_LANG, unavailable_lines
+from .schemas import OutboxDraftIn, OutboxIn, ReplyAskIn, ReplyDraftIn
 from .sync import JOBS
 from .sync.base import BACKEND_DIR, EXIT_GRACE, RUNNING, SENT_PREFIX, claim_profile, get_login, release_profile, stop_tree
 
@@ -104,6 +106,17 @@ REVISE_PART_PROMPT = """你是求职者的代笔助手。下面是求职者准�
 - 不要编造求职者没有提供的事实；必须由求职者自己决定的内容用「〇〇」占位。
 - 语言和文体与原稿一致（日语保持です・ます体、敬語）；不要使用 Markdown。
 只输出一个 JSON 对象：{{"text": "替换选中部分的新文字"}}"""
+ASK_PROMPT = """你是一名熟悉日本求职和商务日语的求职顾问。求职者正在给公司「{company}」写{what}，写的过程中向你提问：措辞和敬语是否得体、日期是星期几、要不要提某件事、对方来信是什么意思、该怎么回应等。
+系统消息的最后有这家公司的资料、写这封{what}用的往来和求职者的情况，以及求职者现在的草稿。
+回答求职者的问题：
+- 直接、简短地回答问题；需要举例措辞时，给出可以直接放进草稿的自然日语句子。
+- 不要重写整份草稿（要改草稿时求职者会用「让 AI 微调草稿」），除非求职者明确要求。
+- 发现草稿里有日期、星期、敬语或事实上的错误时，顺带指出。
+- 资料里没有的信息直接说没有，不要编造日期、联系人或公司情况。
+- 用 Markdown 排版，不要写来源编号；用{note_lang}回答，日语例句保留日语。
+只输出一个 JSON 对象：{{"text": "回答（Markdown）"}}"""
+ASK_TURNS = 12  # earlier questions and answers of the dialog sent along
+
 MAIL_HINT = "保留宛名、开头问候、结尾敬语和署名的格式。"
 MESSAGE_HINT = "保持站内消息的简短格式。"
 QUOTE_START = re.compile(r"^\s*(-{2,}\s*(original message|元のメッセージ|forwarded message)|on .{5,100} wrote:"
@@ -403,6 +416,31 @@ def reply_draft(offer_id: int, payload: ReplyDraftIn, db: sqlite3.Connection = D
     selection when given); one AI call. Nothing is saved or sent: the page shows the draft for the user to edit and confirm,
     then queues it with POST /outbox."""
     return draft_reply(db, get_offer_row(db, offer_id), payload)
+
+
+@router.post("/offers/{offer_id}/reply/ask")
+def reply_ask(offer_id: int, payload: ReplyAskIn, db: sqlite3.Connection = Depends(get_db), lang: str = Depends(get_lang)):
+    """询问 AI beside a draft: answers a question about the mail / message answered, the company or the draft, from
+    what a draft is written from (reply_context) and everything the app knows of the company (offer_brief). Nothing is
+    saved: the conversation lives in the dialog -> {text, model}."""
+    offer = dict(get_offer_row(db, offer_id))
+    action = find_action(db, offer_id, payload.action_id) if payload.action_id else None
+    ctx = reply_context(db, offer, payload.kind, payload.ref_id, "", action)
+    what = ("邮件" if payload.kind == "mail" else "站内消息") if ctx["target"] else ("新" + ("邮件" if payload.kind == "mail" else "站内消息"))
+    system = ASK_PROMPT.format(company=offer["company"], what=what, note_lang=NOTE_LANG[lang]) + output_rule(lang)
+    system += "\n\n===== 资料 =====\n" + offer_brief(db, offer, base_es=False)
+    system += f"\n\n===== 写这封{what}用的资料 =====\n" + ctx["context"]
+    system += "\n\n===== 求职者现在的草稿 =====\n" + (payload.current.strip() or "（还没有内容）")
+    turns = [{"role": t.role, "content": t.content} for t in payload.history[-ASK_TURNS:] if t.content.strip()]
+    model = model_name()
+    try:
+        out = _chat([{"role": "system", "content": system}, *turns, {"role": "user", "content": payload.question}], model, temperature=0.4)
+    except ResearchError as e:
+        raise HTTPException(502, detail={"code": e.code, "params": e.params}) from e
+    text = str(out.get("text") or "").strip()
+    if not text:
+        raise HTTPException(502, detail={"code": "errors.chat_empty"})
+    return {"text": text, "model": model}
 
 
 # ---------- the queue ----------

@@ -237,6 +237,15 @@ const referenceNote = computed(() => reference.value && t('researchCard.referenc
     return backendText(REFERENCE_LABELS[f] ?? `research.${part === 'metrics' ? 'metric' : 'check'}_${key}`)
   }).join(t('researchCard.reference.separator')),
 }))
+// where the monthly pay / the bonus come from (PAY_TIERS in research.py): the last three only stand in for a 初任給 the
+// company does not publish; numbers from other web pages carry no tag
+const REFERENCE_TIERS = ['message', 'midcareer', 'review']
+const tierTag = (tier) => (tier && tier !== 'web' ? tier : null)
+const tierClass = (tier) => (REFERENCE_TIERS.includes(tier) ? 'ref' : 'data')
+const paySource = computed(() => {
+  const r = report.value
+  return r?.pay_source_code ? backendText(r.pay_source_code, { provider: reportAi.value, ...r.pay_source_params }) : ''
+})
 const housingRows = computed(() => rows(meta.value?.housing_fields, report.value?.housing, t('researchCard.housingMissing')))
 const DISPATCH_TONE = { true: 'bad', false: 'good', null: 'unknown' }
 const dispatch = computed(() => report.value?.dispatch ?? null)
@@ -316,6 +325,7 @@ const moneyCards = computed(() => {
     {
       label: t('researchCard.money.total'),
       ref: monthlyRef,
+      tier: known ? tierTag(report.value.pay_tier) : null,
       value: known ? man(p.monthly_total) : unknown,
       sub: p.fixed_overtime_pay
         ? t('researchCard.money.overtime', {
@@ -339,6 +349,7 @@ const moneyCards = computed(() => {
     {
       label: t('researchCard.money.bonus'),
       ref: bonusRef,
+      tier: p.bonus_months != null ? tierTag(report.value.bonus_tier) : null,
       // only the months a new-grad source writes: no assumed months, no amount worked out from them
       value: p.bonus_months != null ? t('researchCard.money.bonusMonths', { n: p.bonus_months }) : unknown,
       sub: p.bonus_times ? t('researchCard.money.bonusTimesOnly', { n: p.bonus_times }, Number(p.bonus_times)) : '',
@@ -474,6 +485,7 @@ const texts = computed(() => [
           </div>
           <!-- no salary score -> no total (score_report in research.py) -->
           <div v-if="report.total == null" class="no-total">{{ $t('researchCard.noTotal') }}</div>
+          <div v-else-if="REFERENCE_TIERS.includes(report.pay_tier)" class="no-total">{{ $t('researchCard.referenceTotal', { source: paySource }) }}</div>
           <p><CiteText :text="report.summary" :sources="sources" /></p>
           <p v-if="dispatch?.evidence || dispatch?.license" class="devidence">
             <span class="muted">{{ $t('researchCard.dispatch.evidence') }}</span>
@@ -492,13 +504,13 @@ const texts = computed(() => [
       <div v-if="moneyCards.length" class="card-body">
         <div class="money">
           <div v-for="c in moneyCards" :key="c.label" class="mcard" :class="c.tone" :title="c.title">
-            <div class="mlabel">{{ c.label }}<span v-if="c.ref" class="basis ref" :title="referenceNote">{{ $t('researchCard.reference.tag') }}</span></div>
+            <div class="mlabel">{{ c.label }}<span v-if="c.ref" class="basis ref" :title="referenceNote">{{ $t('researchCard.reference.tag') }}</span><span v-if="c.tier" class="basis" :class="tierClass(c.tier)" :title="paySource">{{ $t(`researchCard.tier.${c.tier}`) }}</span></div>
             <div class="mvalue num">{{ c.value }}</div>
             <div v-if="c.sub" class="msub">{{ c.sub }}</div>
           </div>
         </div>
         <div class="muted small msrc">
-          {{ $t('researchCard.payData', { source: backendText(report.pay_source_code, { provider: reportAi, ...report.pay_source_params }) }) }}
+          {{ $t('researchCard.payData', { source: paySource }) }}
           <template v-if="report.salary_analysis"> · {{ $t('researchCard.benchmark', { source: report.salary_analysis.benchmark_source }) }}</template>
         </div>
         <div v-if="referenceNote" class="small posting">{{ referenceNote }}</div>
@@ -524,6 +536,7 @@ const texts = computed(() => [
             <span>
               {{ d.label }} <span class="muted small">×{{ d.weight }}%</span>
               <span v-if="d.basis" class="basis" :class="d.basis" :title="d.basis === 'data' ? $t('researchCard.basis.data') : $t('researchCard.basis.model', { provider: reportAi })">{{ d.basis === 'data' ? $t('researchCard.basis.dataTag') : $t('researchCard.basis.modelTag') }}</span>
+              <span v-if="tierTag(d.tier)" class="basis" :class="tierClass(d.tier)" :title="paySource">{{ $t(`researchCard.tier.${d.tier}`) }}</span>
               <span v-if="d.reference" class="basis ref" :title="referenceNote">{{ $t('researchCard.reference.tag') }}</span>
             </span>
             <span class="num">{{ d.score ?? '—' }}<span class="muted">/10</span></span>

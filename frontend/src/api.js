@@ -118,8 +118,10 @@ export const api = {
   analyzeOffer: (offerId, full = false) => request('POST', `/offers/${offerId}/analyze${full ? '?full=1' : ''}`), // AI reads the messages and mails not analyzed yet (all of them with full) and updates the saved analysis
   analyzeAllStatus: () => request('GET', '/analyze/all'), // the global run: {state, total, done, updated, failed, running, done_ids, pending, ...}
   confirmAction: (offerId, actionId) => request('POST', `/offers/${offerId}/analysis/actions/${actionId}/confirm`), // 已确认 of one to-do: returns the analysis
-  confirmWaiting: (offerId, text, confirmed = true) => request('POST', `/offers/${offerId}/analysis/waiting/confirm`, { text, confirmed }), // 已确认 of one 等对方 line (false takes it back): returns the analysis
-  unconfirmAction: (offerId, actionId) => request('DELETE', `/offers/${offerId}/analysis/actions/${actionId}/confirm`), // takes it back
+  // 已确认 of one 等对方 line, ignored: its 忽略 (confirmed false takes either back): returns the analysis
+  confirmWaiting: (offerId, text, confirmed = true, ignored = false) => request('POST', `/offers/${offerId}/analysis/waiting/confirm`, { text, confirmed, ignored }),
+  unconfirmAction: (offerId, actionId) => request('DELETE', `/offers/${offerId}/analysis/actions/${actionId}/confirm`), // takes it back (an ignored one too)
+  ignoreAction: (offerId, actionId) => request('POST', `/offers/${offerId}/analysis/actions/${actionId}/ignore`), // 忽略 of one to-do: returns the analysis
   scheduleAction: (offerId, actionId, body) => request('POST', `/offers/${offerId}/analysis/actions/${actionId}/schedule`, body), // a to-do with a date goes into the company's 日程 (body = the 日程 as checked): returns the analysis
   addAnalysisSchedule: (offerId, sid, body) => request('POST', `/offers/${offerId}/analysis/schedules/${sid}/add`, body), // a 日程 the AI found goes into the company's 日程 (body = as checked): returns the analysis
   ignoreAnalysisSchedule: (offerId, sid) => request('POST', `/offers/${offerId}/analysis/schedules/${sid}/ignore`),
@@ -154,13 +156,14 @@ export const api = {
   // threadId null starts a new conversation
   listOfferChats: (offerId) => request('GET', `/offers/${offerId}/chats`),
   getOfferChat: (offerId, threadId) => request('GET', `/offers/${offerId}/chats/${threadId}`),
-  askOfferChat: (offerId, text, threadId = null, attachments = []) =>
-    request('POST', `/offers/${offerId}/chats`, { text, thread_id: threadId, attachments }), // attachments: [{name, type, data (base64)}]
+  // attachments: [{name, type, data (base64)}]; ai: {provider, model} picked next to the question box (aiChoices), null = the settings page's
+  askOfferChat: (offerId, text, threadId = null, attachments = [], ai = null) =>
+    request('POST', `/offers/${offerId}/chats`, { text, thread_id: threadId, attachments, ...ai }),
   deleteOfferChat: (offerId, threadId) => request('DELETE', `/offers/${offerId}/chats/${threadId}`), // -> the conversations left
   // 询问 AI page: the same about the whole job hunt (global_chat.py)
   listChats: () => request('GET', '/chats'),
   getChat: (threadId) => request('GET', `/chats/${threadId}`),
-  askChat: (text, threadId = null, attachments = []) => request('POST', '/chats', { text, thread_id: threadId, attachments }),
+  askChat: (text, threadId = null, attachments = [], ai = null) => request('POST', '/chats', { text, thread_id: threadId, attachments, ...ai }),
   deleteChat: (threadId) => request('DELETE', `/chats/${threadId}`),
   stats: () => request('GET', '/stats'),
   listSchedules: (start, end) => request('GET', '/schedules' + query({ start, end })),
@@ -202,6 +205,8 @@ export const api = {
   orderEsCards: (sheetId, ids) => request('PUT', `/entry-sheets/${sheetId}/cards/order`, { ids }),
   researchMeta: () => request('GET', '/research/meta'),
   aiModels: () => request('GET', '/ai/models'), // models of the AI provider chosen on the settings page
+  // what 询问 AI can be asked with: {current: {provider, model}, providers: [{provider, name, models, error}]} (signed-in ones)
+  aiChoices: () => request('GET', '/ai/choices'),
   aiStatus: () => request('GET', '/ai'), // {chatgpt, gemini}: account logins
   aiTest: () => request('POST', '/ai/test'), // one chat call + one web search with the chosen AI and model
   aiLogin: (provider) => request('POST', `/ai/${provider}/login`), // -> {url} of the login page
@@ -223,6 +228,8 @@ export const api = {
   addSuggestedQuestions: () => request('POST', '/questions/suggested'),
   generateQuestions: (offerId) => request('POST', `/offers/${offerId}/questions/generate`),
   replyDraft: (offerId, data) => request('POST', `/offers/${offerId}/reply/draft`, data), // AI answer to a mail / message, nothing is sent
+  // 询问 AI beside a draft: {kind, ref_id, current, question, history: [{role, content}], action_id} -> {text, model}; nothing is saved
+  replyAsk: (offerId, data) => request('POST', `/offers/${offerId}/reply/ask`, data),
   listOutbox: (offerId) => request('GET', `/offers/${offerId}/outbox`),
   createOutbox: (offerId, data) => request('POST', `/offers/${offerId}/outbox`, data), // a confirmed reply: sent at send_at, or now after the 撤销发送 wait (undo_seconds)
   saveDraft: (offerId, data) => request('POST', `/offers/${offerId}/outbox/drafts`, data), // 保存草稿: kept, never sent by itself

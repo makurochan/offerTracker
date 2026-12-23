@@ -1013,6 +1013,45 @@ def ai_models(db: sqlite3.Connection = Depends(get_db)):
         raise HTTPException(400, detail={"code": e.code, "params": e.params}) from e
 
 
+CHAT_PROVIDERS = ("deepseek", "chatgpt", "qwen")  # the ones the settings page offers (Gemini was dropped)
+
+
+def unready_error(provider: str) -> tuple[str, dict]:
+    """The research.* code (and params) of a provider without its key or login."""
+    if provider == "deepseek":
+        return "research.no_api_key", {}
+    if provider == "qwen":
+        return "research.qwen_not_configured", {}
+    return "research.llm_not_logged_in", {"provider": PROVIDERS[provider]}
+
+
+@router.get("/choices")
+def ai_choices(db: sqlite3.Connection = Depends(get_db)):
+    """What 询问 AI can be asked with: {current: {provider, model} of the settings page, providers: [{provider, name,
+    models, error}]}, only the providers with a key or login. A model list that cannot be fetched shows the model
+    picked on the settings page alone, with the error."""
+    from .research import ResearchError, list_models as deepseek_models  # research imports this module
+
+    settings = get_settings(db)
+
+    def one(provider: str) -> dict:
+        picked = settings[f"{provider}_model"]
+        out = {"provider": provider, "name": PROVIDERS[provider], "models": [], "error": None}
+        try:
+            out["models"] = deepseek_models() if provider == "deepseek" else list_models(provider)
+        except (ResearchError, LLMError) as e:
+            out["error"] = {"code": e.code, "params": e.params}
+        if picked and picked not in out["models"]:
+            out["models"].insert(0, picked)
+        return out
+
+    ready_ones = [p for p in CHAT_PROVIDERS if ready(p)]
+    with ThreadPoolExecutor(max_workers=len(ready_ones) or 1) as pool:
+        providers = list(pool.map(one, ready_ones))
+    provider = settings["ai_provider"]
+    return {"current": {"provider": provider, "model": settings[f"{provider}_model"]}, "providers": providers}
+
+
 @router.post("/{provider}/login")
 def ai_login(provider: str, request: Request):
     """-> {url}: the sign-in page. ChatGPT comes back to port 1455, Gemini to /api/ai/gemini/callback on this host."""

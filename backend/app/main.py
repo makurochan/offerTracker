@@ -22,7 +22,7 @@ from .research import meta as research_meta
 from .schemas import (ACTIVE_STATUSES, STATUS_LABELS, can_move, EventIn, ImageGroupIn, ImagePatch, MessagePatch, OfferIn,
                       OfferPatch, SettingsPatch, SetupIn)
 from .entry_sheets import ensure_all_standard
-from .analyze import analysis_dict
+from .analyze import analysis_dict, confirm_scheduled
 from .analyze import router as analyze_router
 from .auto_ai import settings_saved
 from .calsync import router as calendar_router
@@ -74,6 +74,7 @@ async def lifespan(_: FastAPI):
     with connect() as conn:
         ensure_all_standard(conn)  # every sheet carries the built-in questions, including ones made before they existed
         apply_exclusions(conn)  # the stored mails agree with the list of excluded senders (also after an upgrade)
+        confirm_scheduled(conn)  # to-dos put on the 日程 tab before that confirmed them (once)
     start_scheduler()  # scheduled site syncs (settings page)
     start_outbox()  # replies waiting for their time (also the ones that fell due while the app was closed)
     start_gmail_sync()  # 已读 / 归档 / 删除 / company labels done here go to Gmail

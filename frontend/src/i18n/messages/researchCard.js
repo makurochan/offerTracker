@@ -76,6 +76,8 @@ export default {
     officialSite: '官网 ↗',
     relativeTitle: '以「{company}」的 {bench} 分为 100 分换算；原始分 {total}',
     noTotal: '没有查到薪资数据，不计算总分（各维度的评分见下方）',
+    referenceTotal: '总分里的薪资分只能参考：月薪取自{source}',
+    tier: { official: '官网', posting: '招聘要项', message: '企业消息', midcareer: '中途招聘参考', review: '口碑参考' },
     dispatch: {
       yes: '⚠ 派遣 / SES',
       no: '非派遣',
@@ -250,6 +252,8 @@ export default {
     officialSite: 'Official site ↗',
     relativeTitle: 'Scaled so that {company} ({bench}) = 100; raw score {total}',
     noTotal: 'No total score: no salary data was found (see the individual scores below)',
+    referenceTotal: 'The pay part of this score is for reference only. Monthly pay from: {source}',
+    tier: { official: 'Official site', posting: 'Job posting', message: 'Company message', midcareer: 'Mid-career, reference', review: 'Review, reference' },
     dispatch: {
       yes: '⚠ Dispatch / SES',
       no: 'Not dispatch',
@@ -424,6 +428,8 @@ export default {
     officialSite: '公式サイト ↗',
     relativeTitle: '「{company}」の {bench} 点を 100 点として換算；元の点数 {total}',
     noTotal: '給与データが見つからないため、総合点は算出していません（項目別の点数は下に表示）',
+    referenceTotal: '総合点のうち給与の点数は参考値です。月給の出典：{source}',
+    tier: { official: '公式サイト', posting: '募集要項', message: '企業メッセージ', midcareer: '中途採用の参考値', review: '口コミの参考値' },
     dispatch: {
       yes: '⚠ 派遣 / SES',
       no: '派遣ではない',

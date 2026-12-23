@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AddressInput from './AddressInput.vue'
 import AttachButton from './AttachButton.vue'
@@ -12,6 +12,7 @@ import { api } from '../api'
 import { analyses, loadAnalysis } from '../analysis'
 import { confirmDialog } from '../confirm'
 import { formatDateTime, isoDate, localNow } from '../constants'
+import { renderGuide } from '../guideMarkdown'
 import { currentLocale } from '../i18n'
 import { jaLabel } from '../jaLabels'
 import { useMailFiles } from '../mailFiles'
@@ -21,7 +22,7 @@ import { toast } from '../toast'
 // An AI reply in two steps. First the user says what they want to answer (optional: without points the AI works out the
 // answer from the conversation, both channels and the company's AI 分析). Then the draft can be edited by hand, fine-tuned by
 // the AI as the user asks (the whole of it, or only the part selected in it; each change can be undone), or written again from
-// changed points. Nothing goes out until the user confirms, at once or at a time they pick. Once there is a draft it is kept by
+// changed points; beside it 询问 AI answers questions about the draft without changing it. Nothing goes out until the user confirms, at once or at a time they pick. Once there is a draft it is kept by
 // itself while it is written, as the mail page does (the 回复发送 list opens it again with saved); closing keeps it, 舍弃 throws
 // it away, and queuing it removes that draft. A mail is answered as Gmail's 回复 does it (mail_reply.py):
 // to the Reply-To of the mail, 全部回复 when it went to more people, Cc / Bcc, files, the mail answered quoted under the text
@@ -182,6 +183,59 @@ async function fineTune(preset) {
     toast(e.message, 'err')
   } finally {
     tweaking.value = false
+  }
+}
+
+// ---- 询问 AI: questions beside the draft (wording, dates, what the company meant), answered from the conversation, the
+// company and the draft as it stands; the draft itself is not touched. The questions live in the dialog only ----
+
+const qa = ref([]) // [{role: 'user' | 'assistant', content, model}]
+const question = ref('')
+const questioning = ref(false)
+const qaList = ref(null)
+const qaHtml = (text) => renderGuide(text, { link: (href) => ({ href, external: true }), image: () => null, alert: (type) => type }).html
+
+async function askAi() {
+  const q = question.value.trim()
+  if (!q || questioning.value) return
+  const before = qa.value.map(({ role, content }) => ({ role, content }))
+  qa.value = [...qa.value, { role: 'user', content: q }]
+  question.value = ''
+  questioning.value = true
+  scrollQa()
+  try {
+    const r = await api.replyAsk(props.offerId, {
+      kind: props.kind, ref_id: answering.value, current: form.body, question: q, history: before, action_id: linked.value || null,
+    })
+    qa.value = [...qa.value, { role: 'assistant', content: r.text, model: r.model }]
+  } catch (e) {
+    toast(e.message, 'err')
+    qa.value = qa.value.slice(0, -1) // the question was not answered: it is back in the box
+    if (!question.value) question.value = q
+  } finally {
+    questioning.value = false
+    scrollQa()
+  }
+}
+
+function onQaKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    e.preventDefault()
+    askAi()
+  }
+}
+
+async function scrollQa() {
+  await nextTick()
+  if (qaList.value) qaList.value.scrollTop = qaList.value.scrollHeight
+}
+
+async function copyAnswer(text) {
+  try {
+    await navigator.clipboard.writeText(text)
+    toast(t('offerDetail.ask.copied'))
+  } catch (e) {
+    toast(e.message, 'err')
   }
 }
 
@@ -411,6 +465,36 @@ async function close() {
         </section>
 
         <section class="panel">
+          <div class="panel-head qa-head">
+            ✦ {{ $t('reply.askAi.title') }}
+            <button v-if="qa.length && !questioning" type="button" class="link" @click="qa = []">{{ $t('reply.askAi.clear') }}</button>
+          </div>
+          <div v-if="qa.length" ref="qaList" class="qa">
+            <template v-for="(m, i) in qa" :key="i">
+              <div v-if="m.role === 'user'" class="qa-q">{{ m.content }}</div>
+              <div v-else class="qa-a">
+                <!-- eslint-disable-next-line vue/no-v-html -- renderGuide escapes all text -->
+                <div class="md" v-html="qaHtml(m.content)" />
+                <div class="qa-meta muted">
+                  <span>{{ m.model }}</span>
+                  <button type="button" class="link" @click="copyAnswer(m.content)">{{ $t('offerDetail.ask.copy') }}</button>
+                </div>
+              </div>
+            </template>
+            <div v-if="questioning" class="qa-a muted">{{ $t('reply.askAi.thinking') }}</div>
+          </div>
+          <textarea
+            v-model="question" class="textarea" rows="2" maxlength="2000" :placeholder="$t('reply.askAi.placeholder')"
+            @keydown="onQaKey"
+          />
+          <div class="actions">
+            <button type="button" class="btn sm" :disabled="!question.trim() || questioning" @click="askAi">
+              {{ questioning ? $t('reply.askAi.asking') : $t('reply.askAi.send') }}
+            </button>
+          </div>
+        </section>
+
+        <section class="panel">
           <div class="panel-head">{{ tx('instruction') }}</div>
           <textarea
             v-model="instruction" class="textarea" rows="3"
@@ -497,6 +581,23 @@ async function close() {
 .chip:disabled { opacity: 0.5; cursor: default; }
 .sel { margin: 0; font-size: 12px; color: var(--accent); word-break: break-all; }
 .link { border: 0; background: none; padding: 0 0 0 6px; color: var(--text-2); font-size: 12px; cursor: pointer; text-decoration: underline; }
+.qa-head { display: flex; align-items: center; justify-content: space-between; }
+.qa { display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow-y: auto; padding-right: 2px; }
+.qa-q {
+  align-self: flex-end; max-width: 90%; padding: 6px 10px; border-radius: 10px; background: var(--surface-3);
+  border: 1px solid var(--border); font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.qa-a { font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+.qa-meta { display: flex; gap: 8px; align-items: center; margin-top: 2px; font-size: 11px; }
+.qa-meta .link { padding: 0; font-size: 11px; }
+.md :deep(> :first-child) { margin-top: 0; }
+.md :deep(> :last-child) { margin-bottom: 0; }
+.md :deep(p) { margin: 4px 0; }
+.md :deep(ul), .md :deep(ol) { margin: 4px 0; padding-left: 20px; }
+.md :deep(h1), .md :deep(h2), .md :deep(h3), .md :deep(h4) { margin: 10px 0 4px; font-size: 13px; font-weight: 600; }
+.md :deep(code) { padding: 1px 4px; border-radius: 4px; background: var(--surface-3); font: 12px var(--mono); }
+.md :deep(blockquote) { margin: 4px 0; padding-left: 10px; border-left: 3px solid var(--border-strong); color: var(--text-2); }
+.md :deep(a) { color: var(--accent); }
 .when { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .when .date { width: 170px; }
 .when .time { width: 110px; }

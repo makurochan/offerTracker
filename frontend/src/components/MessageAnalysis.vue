@@ -16,8 +16,9 @@ import { toast } from '../toast'
 // mails together and lists what is still to do, most urgent first, and what only waits for the company. An item points back to the
 // message or mail it comes from (the other tab is opened for one that is not here) and, when it is a reply, carries the AI 回复 button.
 // The analysis is saved and grows: a run hands the AI only the messages and mails it has not read yet (从头分析 hands it all again).
-// Each to-do is marked done (已完成) on its own, which folds its card (it can be opened again or taken back). A to-do with a date
-// goes into the company's 日程 by its own 加入日程; the 日程 the AI found are not listed here. A to-do a later run found settled is not
+// A to-do is closed by its 加入日程 (it goes into the company's 日程 and is 已确认 with it: the 日程 reminds of it from now on)
+// or its 忽略 (nothing to do); either folds its card, which can be opened again and taken back (撤销 / 恢复). The to-dos
+// confirmed before carry 撤销 too. The 日程 the AI found are not listed here. A to-do a later run found settled is not
 // deleted: it waits folded under the list with the reason, and 恢复 takes it back when the AI was wrong
 const props = defineProps({
   offer: { type: Object, required: true },
@@ -56,6 +57,30 @@ const basis = computed(() =>
 )
 
 const itemOf = (a) => (a.source === 'mail' ? mails.value : a.source === 'message' ? messages.value : []).find((m) => m.id === a.ref_id)
+// 来源 of a to-do, shown on its card: { kind (邮件 / 消息 / 视频 …), when, label (the subject, the message's first words, the
+// file name), title (the whole of it, on hover) }; gone = what it came from is not here any more (deleted, or moved to
+// another company); null for one without a source (saved before to-dos kept theirs)
+const MEDIA_KINDS = { video: 'video', audio: 'audio', image: 'image' }
+const oneLine = (s, n) => {
+  const text = (s ?? '').replace(/\s+/g, ' ').trim()
+  return text.length > n ? `${text.slice(0, n)}…` : text
+}
+function sourceOf(a) {
+  if (!a.source) return null
+  if (a.source === 'media') {
+    const f = (props.offer.images ?? []).find((i) => i.id === a.ref_id)
+    const kind = `media.${f ? MEDIA_KINDS[f.mime.split('/')[0]] ?? 'file' : 'file'}`
+    return f ? { kind, when: '', label: f.name, title: f.name } : { kind, gone: true }
+  }
+  const m = itemOf(a)
+  if (!m) return { kind: a.source, gone: true }
+  const when = m.sent_at ? shortWhen(m.sent_at) : ''
+  if (a.source === 'mail') {
+    const label = m.subject || t('analyze.source.noSubject')
+    return { kind: 'mail', when, label, title: [m.sender_name || m.sender_addr, label].filter(Boolean).join(' · ') }
+  }
+  return { kind: 'message', when, label: oneLine(m.body, 40), title: [m.sender, m.category, oneLine(m.body, 200)].filter(Boolean).join(' · ') }
+}
 // a reply is written to what the company sent, not to the user's own message / mail
 const canReply = (a) => {
   const m = itemOf(a)
@@ -79,12 +104,14 @@ function closeMail() {
   refreshOutbox(props.offer.id) // a draft saved in the dialog shows on its to-do
 }
 const isOpen = (a) => !a.confirmed_at || !!open[a.id]
-// the open to-dos, most pressing first; the confirmed ones wait folded at the bottom, shown on demand
+// the open to-dos, most pressing first; the confirmed ones wait folded at the bottom, shown on demand, the ignored ones
+// (closed like a confirmed one, ignored_at set too) under them
 const openActions = computed(() =>
   (result.value?.actions ?? []).filter((a) => !a.confirmed_at).sort((a, b) => (handleBy(a) ?? Infinity) - (handleBy(b) ?? Infinity)),
 )
-const doneActions = computed(() => (result.value?.actions ?? []).filter((a) => a.confirmed_at))
-const listed = computed(() => [...openActions.value, ...doneActions.value])
+const doneActions = computed(() => (result.value?.actions ?? []).filter((a) => a.confirmed_at && !a.ignored_at))
+const ignoredActions = computed(() => (result.value?.actions ?? []).filter((a) => a.ignored_at))
+const listed = computed(() => [...openActions.value, ...doneActions.value, ...ignoredActions.value])
 // the to-dos the AI resolved (the ones the user had marked done need no second look)
 const resolved = computed(() => (result.value?.resolved ?? []).filter((r) => r.type === 'action' && !r.item.confirmed_at))
 const showResolved = ref(false)
@@ -94,31 +121,35 @@ async function restore(r) {
   await restoreResolved(props.offer.id, r.id)
   delete restoring[r.id]
 }
-// 等对方: the open lines first, the done ones after them, quieter
+// 等对方: the open lines first, the done ones after them, quieter, the ignored ones last
 const waitingConfirmed = (w) => result.value?.waiting_confirmed?.[w]
+const waitingIgnored = (w) => result.value?.waiting_ignored?.[w]
 const waitingList = computed(() => {
   const all = result.value?.waiting ?? []
-  return [...all.filter((w) => !waitingConfirmed(w)), ...all.filter((w) => waitingConfirmed(w))]
+  return [...all.filter((w) => !waitingConfirmed(w)), ...all.filter((w) => waitingConfirmed(w) && !waitingIgnored(w)), ...all.filter(waitingIgnored)]
 })
 const openWaiting = computed(() => waitingList.value.filter((w) => !waitingConfirmed(w)).length)
 const confirmingWaiting = reactive({})
-async function setWaiting(w, undo) {
+async function setWaiting(w, op) {
   confirmingWaiting[w] = true
-  await confirmWaiting(props.offer.id, w, undo)
+  await confirmWaiting(props.offer.id, w, op)
   delete confirmingWaiting[w]
 }
 // the edge and the deadline chip follow the countdown (an open one), or plain grey (a confirmed one)
 const level = (a) => (a.confirmed_at ? '' : countdown(a)?.level ?? '')
 
-// a to-do of this tab's kind is scrolled to; one of the other tab opens that tab and scrolls there
+// a to-do of this tab's kind is scrolled to; one of the other tab opens that tab and scrolls there; one of a video (or
+// another file) opens the 图片 / 视频 tab
 function view(a) {
-  if (TAB_OF[a.source] === props.tab) emit('goto', a.ref_id)
+  if (a.source === 'media') router.push(`/offers/${props.offer.id}/images`)
+  else if (TAB_OF[a.source] === props.tab) emit('goto', a.ref_id)
   else router.push({ path: `/offers/${props.offer.id}/${TAB_OF[a.source]}`, query: { focus: a.ref_id } })
 }
 
-async function setConfirmed(a, undo) {
+// op 'confirm' | 'ignore' | 'undo'
+async function setConfirmed(a, op) {
   confirming[a.id] = true
-  if (await confirmAction(props.offer.id, a.id, undo)) delete open[a.id] // confirmed: folded; taken back: open anyway
+  if (await confirmAction(props.offer.id, a.id, op)) delete open[a.id] // confirmed or ignored: folded; taken back: open anyway
   delete confirming[a.id]
 }
 
@@ -227,6 +258,7 @@ watch(
       <ol v-if="listed.length" class="actions">
         <template v-for="a in listed" :key="a.id">
         <li v-if="a.id === doneActions[0]?.id" class="done-head">✓ {{ $t('analyze.doneGroup', { n: doneActions.length }) }}</li>
+        <li v-if="a.id === ignoredActions[0]?.id" class="done-head">{{ $t('analyze.ignoredGroup', { n: ignoredActions.length }) }}</li>
         <li :class="[a.priority, level(a), { done: a.confirmed_at }]">
           <div class="top">
             <span class="prio">{{ $t(`analyze.priority.${a.priority}`) }}</span>
@@ -245,16 +277,24 @@ watch(
             </template>
             <span v-else-if="a.on_calendar === 'exists'" class="dup-tag" :title="$t('analyze.scheduleExistsTip')">{{ $t('analyze.scheduleExists') }}</span>
             <template v-if="a.confirmed_at">
-              <span class="done-tag" :title="formatDateTime(a.confirmed_at)">✓ {{ $t('analyze.confirmed') }}</span>
+              <span v-if="a.ignored_at" class="ignored-tag" :title="formatDateTime(a.ignored_at)">{{ $t('analyze.ignored') }}</span>
+              <span v-else class="done-tag" :title="formatDateTime(a.confirmed_at)">✓ {{ $t('analyze.confirmed') }}</span>
               <button type="button" class="link" @click="open[a.id] = !open[a.id]">{{ open[a.id] ? $t('analyze.fold') : $t('analyze.unfold') }}</button>
             </template>
           </div>
           <template v-if="isOpen(a)">
             <p v-if="a.detail" class="detail">{{ a.detail }}</p>
+            <p v-if="sourceOf(a)" class="src">
+              <span class="src-head">{{ $t('analyze.source.from') }}</span>
+              <span v-if="sourceOf(a).gone" class="muted">{{ $t(`analyze.source.${sourceOf(a).kind}`) }} · {{ $t('analyze.source.gone') }}</span>
+              <button v-else type="button" class="src-link" :title="sourceOf(a).title" @click="view(a)">
+                <span class="src-kind">{{ $t(`analyze.source.${sourceOf(a).kind}`) }}</span>
+                <span v-if="sourceOf(a).when" class="num muted">{{ sourceOf(a).when }}</span>
+                <span class="src-label">{{ sourceOf(a).label }}</span>
+              </button>
+            </p>
             <div class="ops">
-              <button v-if="itemOf(a)" type="button" class="link" @click="view(a)">{{ $t(a.source === 'mail' ? 'analyze.viewMail' : 'analyze.viewMessage') }}</button>
               <a v-if="a.url" :href="a.url" target="_blank" rel="noopener noreferrer" class="link">{{ $t('analyze.openLink') }}</a>
-              <RouterLink v-if="a.source === 'media'" :to="`/offers/${offer.id}/images`" class="link">{{ $t('analyze.viewVideo') }}</RouterLink>
               <button v-if="draftOf(a)" type="button" class="btn primary sm" :title="formatDateTime(draftOf(a).send_at)" @click="editing = draftOf(a)">
                 ✎ {{ $t('analyze.editDraft') }}
               </button>
@@ -262,12 +302,13 @@ watch(
               <button v-else-if="canMail(a)" type="button" class="btn primary sm" @click="mailing = a.id">✦ {{ $t('analyze.writeMail') }}</button>
               <span class="spacer" />
               <button
-                v-if="a.draft" type="button" class="btn sm" :disabled="deciding[a.id]" :title="$t('analyze.addScheduleTip')"
+                v-if="a.draft && !a.ignored_at" type="button" class="btn sm" :disabled="deciding[a.id]" :title="$t('analyze.addScheduleTip')"
                 @click="toCalendar(a)"
               >📅 {{ $t('analyze.addSchedule') }}</button>
-              <button v-if="a.confirmed_at" type="button" class="link" :disabled="confirming[a.id]" @click="setConfirmed(a, true)">{{ $t('analyze.unconfirm') }}</button>
-              <button v-else type="button" class="btn sm" :disabled="confirming[a.id]" :title="$t('analyze.confirmTip')" @click="setConfirmed(a, false)">
-                {{ $t('analyze.confirm') }}
+              <button v-if="a.ignored_at" type="button" class="link" :disabled="confirming[a.id]" @click="setConfirmed(a, 'undo')">{{ $t('analyze.restore') }}</button>
+              <button v-else-if="a.confirmed_at" type="button" class="link" :disabled="confirming[a.id]" @click="setConfirmed(a, 'undo')">{{ $t('analyze.unconfirm') }}</button>
+              <button v-else type="button" class="btn sm" :disabled="confirming[a.id]" :title="$t('analyze.ignoreTip')" @click="setConfirmed(a, 'ignore')">
+                {{ $t('analyze.ignore') }}
               </button>
             </div>
           </template>
@@ -295,13 +336,22 @@ watch(
       <div v-if="result.waiting.length" class="waiting">
         <h4 class="sec">{{ $t('analyze.waiting') }}<span class="n">{{ openWaiting }}</span></h4>
         <ul>
-          <li v-for="w in waitingList" :key="w" :class="{ done: waitingConfirmed(w) }">
+          <li v-for="w in waitingList" :key="w" :class="{ done: waitingConfirmed(w), ignored: waitingIgnored(w) }">
             <span class="wtext">{{ w }}</span>
-            <template v-if="waitingConfirmed(w)">
-              <span class="done-tag" :title="formatDateTime(waitingConfirmed(w))">✓ {{ $t('analyze.confirmed') }}</span>
-              <button type="button" class="link" :disabled="confirmingWaiting[w]" @click="setWaiting(w, true)">{{ $t('analyze.unconfirm') }}</button>
+            <template v-if="waitingIgnored(w)">
+              <span class="ignored-tag" :title="formatDateTime(waitingIgnored(w))">{{ $t('analyze.ignored') }}</span>
+              <button type="button" class="link" :disabled="confirmingWaiting[w]" @click="setWaiting(w, 'undo')">{{ $t('analyze.restore') }}</button>
             </template>
-            <button v-else type="button" class="btn sm" :disabled="confirmingWaiting[w]" @click="setWaiting(w, false)">{{ $t('analyze.confirm') }}</button>
+            <template v-else-if="waitingConfirmed(w)">
+              <span class="done-tag" :title="formatDateTime(waitingConfirmed(w))">✓ {{ $t('analyze.confirmed') }}</span>
+              <button type="button" class="link" :disabled="confirmingWaiting[w]" @click="setWaiting(w, 'undo')">{{ $t('analyze.unconfirm') }}</button>
+            </template>
+            <template v-else>
+              <button type="button" class="btn ghost sm" :disabled="confirmingWaiting[w]" :title="$t('analyze.ignoreWaitingTip')" @click="setWaiting(w, 'ignore')">
+                {{ $t('analyze.ignore') }}
+              </button>
+              <button type="button" class="btn sm" :disabled="confirmingWaiting[w]" @click="setWaiting(w, 'confirm')">{{ $t('analyze.confirm') }}</button>
+            </template>
           </li>
         </ul>
       </div>
@@ -370,7 +420,7 @@ h4.sec { display: flex; align-items: center; gap: 6px; margin: 16px 0 0; font-si
 .actions > li.urgent, .actions > li.over { border-left-color: var(--danger); }
 /* a confirmed one is read: folded to its title line, quieter, no urgency colour */
 .actions > li.done { border-left-color: var(--muted); background: none; }
-.actions > li.done .top > :not(.link):not(.done-tag) { opacity: .6; }
+.actions > li.done .top > :not(.link):not(.done-tag):not(.ignored-tag) { opacity: .6; }
 .top { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .prio { flex: none; padding: 0 8px; border-radius: 999px; font-size: 11px; line-height: 18px; background: var(--surface-3); color: var(--text-2); }
 .high .prio { background: var(--danger-soft); color: var(--danger); }
@@ -389,7 +439,19 @@ h4.sec { display: flex; align-items: center; gap: 6px; margin: 16px 0 0; font-si
 /* the confirmed ones come last, under a heading of their own */
 .actions > li.done-head { padding: 8px 2px 0; border: 0; background: none; font-size: 12px; font-weight: 600; color: var(--muted); }
 .done-tag { flex: none; padding: 0 8px; border-radius: 999px; font-size: 11px; line-height: 18px; background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+/* 忽略: closed without being done */
+.ignored-tag { flex: none; padding: 0 8px; border-radius: 999px; font-size: 11px; line-height: 18px; background: var(--surface-3); color: var(--muted); }
 .detail { margin: 6px 0 0; font-size: 12.5px; line-height: 1.7; color: var(--text-2); overflow-wrap: anywhere; white-space: pre-wrap; }
+/* 来源: the message, mail or file the to-do comes from */
+.src { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 6px 0 0; font-size: 12px; }
+.src-head { flex: none; color: var(--muted); }
+.src-link {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; padding: 1px 8px; border: 1px solid var(--border);
+  border-radius: 999px; background: var(--surface-2); color: var(--text-2); font: 12px var(--font); cursor: pointer;
+}
+.src-link:hover { border-color: var(--accent); color: var(--text); }
+.src-kind { flex: none; color: var(--accent); }
+.src-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ops { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; }
 .ops .btn { flex: none; }
 .link { padding: 0; border: 0; background: none; color: var(--accent); font: 12px var(--font); cursor: pointer; }
@@ -414,6 +476,7 @@ h4.sec { display: flex; align-items: center; gap: 6px; margin: 16px 0 0; font-si
 .waiting li .btn { flex: none; }
 .waiting li.done .wtext { opacity: .55; }
 .waiting li.done::before { background: var(--ok); box-shadow: none; }
+.waiting li.ignored::before { background: var(--muted); }
 /* the 会社マイページ login the AI read: label / value rows */
 .mypage dl { margin: 8px 0 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
 .mypage dl > div { display: flex; align-items: baseline; gap: 12px; min-width: 0; }

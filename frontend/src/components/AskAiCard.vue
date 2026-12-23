@@ -19,10 +19,12 @@ import OfferFilePicker from './OfferFilePicker.vue'
 // everything the app knows of the company with each question; its answer comes in the response of the question, which
 // can take a while. Each conversation answers one question at a time, several can wait at once. The open conversation
 // is in the address (?c=id), so a reload keeps it; without one the latest opens. One still being answered when it is
-// opened is waited for. A question can carry images and documents: picked (📎, also from the company's 文档), pasted
-// (a screenshot) or dropped on the conversation.
+// opened is waited for. A question can carry images and documents: picked (📎, from this computer or a company's 文档),
+// pasted (a screenshot) or dropped on the conversation. The AI and model it goes to are picked next to the box (the
+// signed-in providers' models, the settings page's by default); the choice is remembered in this browser.
 // Without an offer it is the 询问 AI page (views/Ask.vue, global_chat.py): conversations about the whole job hunt, which
-// the AI answers from an overview of every company; files come from this computer only and there is no 加入要问的事.
+// the AI answers from an overview of every company; files of 文档 come from a company chosen in the picker and there
+// is no 加入要问的事.
 const props = defineProps({ offer: { type: Object, default: null } })
 const emit = defineEmits(['update:offer'])
 const { t } = useI18n()
@@ -38,7 +40,7 @@ const chats = computed(() => {
     : {
         list: () => api.listOfferChats(id),
         get: (thread) => api.getOfferChat(id, thread),
-        ask: (text, thread, files) => api.askOfferChat(id, text, thread, files),
+        ask: (text, thread, files, ai) => api.askOfferChat(id, text, thread, files, ai),
         remove: (thread) => api.deleteOfferChat(id, thread),
         file: (f) => `/api/offers/${id}/chats/files/${f.id}`,
       }
@@ -118,6 +120,27 @@ const drop = {
     dragging.value = false
     attach(e.dataTransfer.files)
   },
+}
+
+// the AI the next question goes to: "provider|model"; one no longer offered (signed out, model gone) falls back to the
+// settings page's. Without the list (it failed) nothing is sent, so the server takes the settings page's.
+const AI_KEY = 'askAi.model'
+const choices = ref(null) // GET /api/ai/choices
+const aiKey = ref('')
+const aiOf = (provider, model) => `${provider}|${model}`
+const offered = (k) => choices.value?.providers.some((p) => p.models.some((m) => aiOf(p.provider, m) === k))
+const isDefault = (p, m) => p.provider === choices.value.current.provider && m === choices.value.current.model
+api.aiChoices().then((c) => {
+  choices.value = c
+  let saved = ''
+  try { saved = localStorage.getItem(AI_KEY) ?? '' } catch { /* storage blocked: the default */ }
+  aiKey.value = offered(saved) ? saved : aiOf(c.current.provider, c.current.model)
+}).catch(() => {})
+watch(aiKey, (k) => { try { localStorage.setItem(AI_KEY, k) } catch { /* storage blocked */ } })
+const ai = () => {
+  if (!offered(aiKey.value)) return null
+  const [provider, ...rest] = aiKey.value.split('|')
+  return { provider, model: rest.join('|') }
 }
 
 // the AI writes Markdown; renderGuide escapes every piece of text, links open in a new tab
@@ -203,7 +226,7 @@ async function ask(text = draft.value) {
   scrollDown()
   try {
     const attachments = await Promise.all(files.map(async (f) => ({ name: f.name, type: f.type, data: await base64(f.file) })))
-    const view = await chats.value.ask(question, from, attachments)
+    const view = await chats.value.ask(question, from, attachments, ai())
     forget(files) // the stored ones show from now on
     if (!alive) return
     threads.value = view.threads
@@ -391,11 +414,21 @@ async function copy(text) {
             </div>
           </div>
           <div class="row">
-            <AttachButton compact :local-only="!offer" :accept="ACCEPT" @files="attach" @company="choosing = true" />
+            <AttachButton compact :accept="ACCEPT" @files="attach" @company="choosing = true" />
             <textarea
               ref="input" v-model="draft" rows="1" maxlength="4000" :placeholder="$t('offerDetail.ask.placeholder')"
               @keydown="onKey" @input="fit" @paste="onPaste"
             />
+            <select
+              v-if="choices?.providers.length" v-model="aiKey" class="model" :title="$t('offerDetail.ask.model')"
+              :aria-label="$t('offerDetail.ask.model')"
+            >
+              <optgroup v-for="p in choices.providers" :key="p.provider" :label="p.name">
+                <option v-for="m in p.models" :key="m" :value="aiOf(p.provider, m)">
+                  {{ m }}{{ isDefault(p, m) ? ` ${$t('offerDetail.ask.modelDefault')}` : '' }}
+                </option>
+              </optgroup>
+            </select>
             <button
               class="send" :disabled="busy || (!draft.trim() && !attached.length)" :title="$t('offerDetail.ask.send')"
               :aria-label="$t('offerDetail.ask.send')"
@@ -409,7 +442,7 @@ async function copy(text) {
       </form>
     </section>
 
-    <OfferFilePicker v-if="choosing && offer" :offer-id="offer.id" :files="attached" @pick="attach" @close="choosing = false" />
+    <OfferFilePicker v-if="choosing" :offer-id="offer?.id ?? null" :files="attached" @pick="attach" @close="choosing = false" />
 
     <AskToQuestions
       v-if="picking" :offer="offer" :items="picking.items" :from-selection="picking.fromSelection"
@@ -529,6 +562,12 @@ a.doc:hover { border-color: var(--border-strong); }
   border: 2px dashed var(--accent); border-radius: 12px; background: color-mix(in srgb, var(--bg) 85%, transparent);
   color: var(--text); font-size: 14px;
 }
+.model {
+  flex: none; max-width: 190px; height: 32px; padding: 0 8px; border: 1px solid transparent; border-radius: 8px;
+  background: none; color: var(--text-2); font: 12px var(--font); cursor: pointer; text-overflow: ellipsis;
+}
+.model:hover, .model:focus { border-color: var(--border-strong); color: var(--text); outline: 0; }
+.model option, .model optgroup { background: var(--surface); color: var(--text); }
 .send {
   flex: none; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 50%;
   background: var(--accent); color: #fff; cursor: pointer;

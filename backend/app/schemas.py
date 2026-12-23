@@ -239,6 +239,9 @@ class ChatIn(BaseModel):
     text: str = Field("", max_length=4000)
     thread_id: int | None = None  # null = start a new conversation with this question
     attachments: list[ChatFileIn] = Field(default_factory=list, max_length=10)
+    # the AI picked next to the question box (GET /api/ai/choices); null = the one of the settings page
+    provider: Literal["deepseek", "chatgpt", "qwen"] | None = None
+    model: str | None = Field(None, max_length=200, pattern=r"^[A-Za-z0-9._:/@-]+$")
 
     @model_validator(mode="after")
     def _not_empty(self):
@@ -352,6 +355,23 @@ class ReplyDraftIn(BaseModel):
     current: str = Field("", max_length=20000)  # the draft as it stands on the page: given = revise it as instruction says
     selection: str = Field("", max_length=10000)  # a part of current: only it is rewritten
     action_id: str | None = Field(None, max_length=40)  # a to-do of the company's AI 分析 the mail / message is about (关联待办)
+
+
+class ReplyAskTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(max_length=20000)
+
+
+class ReplyAskIn(BaseModel):
+    """A question asked beside a draft (询问 AI of the reply dialog): about the mail / message answered (ref_id), the
+    company or the draft as it stands (current); history = the earlier questions and answers of the dialog."""
+    model_config = ConfigDict(str_strip_whitespace=True)
+    kind: Literal["mail", "message"]
+    ref_id: int | None = None
+    current: str = Field("", max_length=20000)
+    question: str = Field(min_length=1, max_length=2000)
+    history: list[ReplyAskTurn] = Field(default_factory=list, max_length=40)
+    action_id: str | None = Field(None, max_length=40)
 
 
 class OutboxIn(BaseModel):

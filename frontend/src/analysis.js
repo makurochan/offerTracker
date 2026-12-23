@@ -130,10 +130,13 @@ export async function analyzeAfterSend(offerId) {
   }
 }
 
-/** 已完成 of one to-do (or, with undo, taking it back): true when it was saved. */
-export async function confirmAction(offerId, actionId, undo = false) {
+const ACTION_OPS = { confirm: api.confirmAction, ignore: api.ignoreAction, undo: api.unconfirmAction }
+
+/** op 'confirm' (已确认 of one to-do), 'ignore' (忽略: the user will not do it) or 'undo' (takes either back): true when
+ * it was saved. */
+export async function confirmAction(offerId, actionId, op = 'confirm') {
   try {
-    analyses[offerId] = await (undo ? api.unconfirmAction : api.confirmAction)(offerId, actionId)
+    analyses[offerId] = await ACTION_OPS[op](offerId, actionId)
     return true
   } catch (e) {
     toast(e.message, 'err')
@@ -152,10 +155,10 @@ export async function restoreResolved(offerId, itemId) {
   }
 }
 
-/** 已完成 of one 等对方 line (or, with undo, taking it back): true when it was saved. */
-export async function confirmWaiting(offerId, text, undo = false) {
+/** op 'confirm' (已确认 of one 等对方 line), 'ignore' (忽略) or 'undo' (takes either back): true when it was saved. */
+export async function confirmWaiting(offerId, text, op = 'confirm') {
   try {
-    analyses[offerId] = await api.confirmWaiting(offerId, text, !undo)
+    analyses[offerId] = await api.confirmWaiting(offerId, text, op !== 'undo', op === 'ignore')
     return true
   } catch (e) {
     toast(e.message, 'err')

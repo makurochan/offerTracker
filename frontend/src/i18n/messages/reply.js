@@ -38,6 +38,10 @@ export default {
     wholeDraft: '改为整篇',
     tweaked: '草稿已按要求修改',
     tweakedPart: '选中的部分已修改',
+    askAi: {
+      title: '询问 AI', placeholder: '问问 AI：这样写礼貌吗？1月11日是星期几？对方是什么意思？（Enter 发送）',
+      send: '提问', asking: '回答中…', thinking: 'AI 正在思考…', clear: '清空',
+    },
     presetLabel: { concise: '更简洁', polite: '更礼貌', natural: '日语更自然', confirm: '明确确认日程', thanks: '加一句感谢' },
     preset: {
       concise: '在不丢失任何信息的前提下写得更简洁',
@@ -141,6 +145,10 @@ export default {
     wholeDraft: 'Whole draft instead',
     tweaked: 'The draft was changed as asked',
     tweakedPart: 'The selected part was changed',
+    askAi: {
+      title: 'Ask AI', placeholder: 'Ask the AI: is this polite? What day is Jan 11? What do they mean? (Enter to send)',
+      send: 'Ask', asking: 'Answering…', thinking: 'The AI is thinking…', clear: 'Clear',
+    },
     presetLabel: { concise: 'More concise', polite: 'More polite', natural: 'More natural Japanese', confirm: 'Confirm the schedule', thanks: 'Add thanks' },
     preset: {
       concise: 'Make it more concise without losing any information',
@@ -244,6 +252,10 @@ export default {
     wholeDraft: '全体を対象にする',
     tweaked: '下書きを修正しました',
     tweakedPart: '選択部分を修正しました',
+    askAi: {
+      title: 'AI に聞く', placeholder: 'AI に質問：この書き方で失礼ない？1月11日は何曜日？相手の意図は？（Enter で送信）',
+      send: '質問', asking: '回答中…', thinking: 'AI が考えています…', clear: 'クリア',
+    },
     presetLabel: { concise: 'もっと簡潔に', polite: 'もっと丁寧に', natural: '自然な日本語に', confirm: '日程をはっきり確認', thanks: 'お礼を一文追加' },
     preset: {
       concise: '情報を落とさずに、もっと簡潔にしてください',

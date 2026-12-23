@@ -15,7 +15,7 @@ Saved result: {summary, actions: [{id, title, detail, kind, priority, due, advis
 type, title, start_at, end_at, all_day, due_time, location, url, note, source, ref_id, quote, state, schedule_id, done_at}], waiting,
 mypage: {url, account, password, source, ref_id} | null, analyzed: {message: [ids], mail: [ids]}}. A 日程 is only a candidate (state None) until the user adds it to the 日程 tab ("added") or
 ignores it. 已完成: confirmed_at of a to-do, done_at of a 日程 (one on the 日程 tab follows that 日程's own done, which
-marking it 已完成 here sets too, as it does for the 日程 a to-do was put on the calendar as). advised = the earlier day the company recommends a to-do to be done by (None without one); due_time = the clock
+marking it 已完成 here sets too; the 已确认 of a to-do leaves the 日程 it was put on the calendar as alone). advised = the earlier day the company recommends a to-do to be done by (None without one); due_time = the clock
 time ("10:00") of a 截止 that has one (a 截止日程 itself keeps the day only); one that is over is not listed (the same rule as reading a single message), and get_analysis tells which are on the calendar already. source is "message" or "mail", ref_id the id in that table (what the to-do comes from).
 mypage = the login of the company's own 採用マイページ as the messages and mails give it; saving an analysis puts it into the
 company's 会社マイページ card only when the user confirms it on the AI 分析 page (apply_mypage); get_analysis tells which
@@ -40,7 +40,7 @@ from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 
-from .database import connect, get_db, now_iso
+from .database import connect, get_db, now_iso, save_settings
 from .i18n import get_lang, output_rule
 from .research import ResearchError, _chat, model_name
 from .schedules import (NOTE_LANG, SCHEDULE_FIELDS, WEEKDAYS, answer_url, clip, insert_schedule, is_past, local_iso, locate, mask_urls, normalize,
@@ -505,6 +505,7 @@ def analysis_dict(row: sqlite3.Row) -> dict:
     for i, a in enumerate(out["actions"]):
         a.setdefault("id", f"a{i}")  # saved before to-dos had ids
         a.setdefault("confirmed_at", row["confirmed_at"])  # saved when the analysis was confirmed as a whole
+        a.setdefault("ignored_at", None)  # saved before a to-do could be ignored
         a.setdefault("created_at", row["created_at"])  # saved before a to-do kept when it first came up
         if "source" not in a:  # saved when only messages were read: the to-do came from a message
             message_id = a.pop("message_id", None)
@@ -518,12 +519,12 @@ def analysis_dict(row: sqlite3.Row) -> dict:
 
 def carry_confirmed(old: dict | None, actions: list[dict]) -> None:
     """A new analysis lists the open to-dos again: one the user had confirmed stays confirmed (the same title, or the same
-    source, kind and due; each old to-do carries over to at most one new one)."""
+    source, kind and due; each old to-do carries over to at most one new one), one ignored stays ignored."""
     left = [a for a in (old["actions"] if old else []) if a["confirmed_at"]]
     for a in actions:
         for o in left:
             if o["title"] == a["title"] or (o["source"] and (o["source"], o["ref_id"], o["kind"], o["due"]) == (a["source"], a["ref_id"], a["kind"], a["due"])):
-                a["confirmed_at"] = o["confirmed_at"]
+                a["confirmed_at"], a["ignored_at"] = o["confirmed_at"], o.get("ignored_at")
                 left.remove(o)
                 break
 
@@ -545,6 +546,8 @@ def get_analysis(db: sqlite3.Connection, offer_id: int) -> dict | None:
     out.setdefault("digests", {})  # saved before each message / mail got a line of its own
     # 已完成 of the 等对方 lines, by their text (they have no ids): a line the next analysis words the same stays done
     out["waiting_confirmed"] = {w: at for w, at in (out.get("waiting_confirmed") or {}).items() if w in out["waiting"]}
+    # 忽略 of a 等对方 line: it is confirmed too (it waits for nothing any more), this tells it was ignored
+    out["waiting_ignored"] = {w: at for w, at in (out.get("waiting_ignored") or {}).items() if w in out["waiting_confirmed"]}
     # done = 已完成: one on the 日程 tab as that 日程 says (it may have been ticked there), otherwise as marked here
     out["schedules"] = [{**c, "duplicate": c["state"] is None and any(same_schedule(h, c) for h in have),
                          "done": done_on_tab[c["schedule_id"]] if c["state"] == "added" and c["schedule_id"] in done_on_tab
@@ -657,15 +660,16 @@ def save_analysis(db: sqlite3.Connection, offer_id: int, content: dict) -> None:
     """Saves a new analysis. What the user did on the saved one while the AI was answering (已确认, a 日程 added or ignored)
     is taken over by id, so it is not undone by the analysis that started before it."""
     if current := get_analysis(db, offer_id):
-        confirmed = {a["id"]: (a["confirmed_at"], a.get("schedule_id")) for a in current["actions"]}
+        confirmed = {a["id"]: (a["confirmed_at"], a["ignored_at"], a.get("schedule_id")) for a in current["actions"]}
         decided = {c["id"]: (c["state"], c["schedule_id"], c.get("done_at")) for c in current["schedules"]}
         for a in content["actions"] + [r["item"] for r in content["resolved"] if r["type"] == "action"]:
             if a["id"] in confirmed:
-                a["confirmed_at"], a["schedule_id"] = confirmed[a["id"]]
+                a["confirmed_at"], a["ignored_at"], a["schedule_id"] = confirmed[a["id"]]
         for c in content["schedules"]:
             if c["id"] in decided:
                 c["state"], c["schedule_id"], c["done_at"] = decided[c["id"]]
         content["waiting_confirmed"] = {w: at for w, at in current["waiting_confirmed"].items() if w in content["waiting"]}
+        content["waiting_ignored"] = {w: at for w, at in current["waiting_ignored"].items() if w in content["waiting_confirmed"]}
     content["actions"] = [stored_action(a) for a in content["actions"]]
     content["schedules"] = [stored_schedule(c) for c in content["schedules"]]
     db.execute("INSERT OR REPLACE INTO message_analyses (offer_id, result, created_at, confirmed_at) VALUES (?, ?, ?, NULL)",
@@ -691,20 +695,40 @@ def write_analysis(db: sqlite3.Connection, offer_id: int, analysis: dict) -> Non
     db.commit()
 
 
-def set_confirmed(db: sqlite3.Connection, offer_id: int, action_id: str, at: str | None) -> dict:
-    """Sets (or, with None, clears) the 已确认 time of one to-do and returns the analysis. The saved result is written back as
-    read, so what an older analysis lacked (ids, the confirmation of the whole) is kept from now on; its row's own confirmed_at is retired."""
+def set_confirmed(db: sqlite3.Connection, offer_id: int, action_id: str, at: str | None, ignored: bool = False) -> dict:
+    """Sets (or, with None, clears) the 已确认 time of one to-do and returns the analysis. ignored = 忽略: the user will not
+    do it, it is closed like a confirmed one (so whatever leaves the confirmed to-dos out leaves it out too) and ignored_at
+    tells it apart. The saved result is written back as read, so what an older analysis lacked (ids, the confirmation of
+    the whole) is kept from now on; its row's own confirmed_at is retired."""
     analysis = get_analysis(db, offer_id)
     if analysis is None:
         raise HTTPException(404, detail={"code": "analyze.not_found"})
     action = next((a for a in analysis["actions"] if a["id"] == action_id), None)
     if action is None:
         raise HTTPException(404, detail={"code": "analyze.action_not_found"})
-    action["confirmed_at"] = at
-    if action.get("on_calendar") == "added":  # the 日程 its button put on the calendar is done with it
-        set_schedule_done(db, action["schedule_id"], at is not None)
+    action["confirmed_at"] = at  # the to-do only: a 日程 it was put on the calendar as stays as it is
+    action["ignored_at"] = at if ignored else None
     write_analysis(db, offer_id, analysis)
     return get_analysis(db, offer_id)
+
+
+SCHEDULED_CONFIRMED = "todos_scheduled_confirmed"  # settings key: confirm_scheduled has run
+
+
+def confirm_scheduled(db: sqlite3.Connection) -> None:
+    """Once: the to-dos put on the 日程 tab before that confirmed them (schedule_action) are 已确认 now, their 日程 left as
+    they are. Only once, so one the user takes back later stays open."""
+    if db.execute("SELECT 1 FROM settings WHERE key = ?", (SCHEDULED_CONFIRMED,)).fetchone():
+        return
+    for r in db.execute("SELECT offer_id FROM message_analyses").fetchall():
+        analysis = get_analysis(db, r["offer_id"])
+        added = [a for a in analysis["actions"] if a["on_calendar"] == "added" and not a["confirmed_at"]]
+        for a in added:
+            a["confirmed_at"] = now_iso()
+        if added:
+            write_analysis(db, r["offer_id"], analysis)
+    save_settings(db, {SCHEDULED_CONFIRMED: True})
+    db.commit()
 
 
 def set_schedule_done(db: sqlite3.Connection, schedule_id: int, done: bool) -> None:
@@ -716,15 +740,22 @@ def set_schedule_done(db: sqlite3.Connection, schedule_id: int, done: bool) -> N
 
 @router.post("/offers/{offer_id}/analysis/actions/{action_id}/confirm")
 def confirm_action(offer_id: int, action_id: str, db: sqlite3.Connection = Depends(get_db)):
-    """已完成: the user has done this to-do; the page folds its card (and the 日程 it was put on the calendar as is ticked done).
+    """已确认: the user has done this to-do; the page folds its card (the 日程 it was put on the calendar as is not touched).
     Returns the analysis. A new analysis keeps it for a to-do it lists again."""
     return set_confirmed(db, offer_id, action_id, now_iso())
 
 
 @router.delete("/offers/{offer_id}/analysis/actions/{action_id}/confirm")
 def unconfirm_action(offer_id: int, action_id: str, db: sqlite3.Connection = Depends(get_db)):
-    """Takes the 已完成 of a to-do back (its card opens again, its 日程 is not done any more). Returns the analysis."""
+    """Takes the 已确认 of a to-do back (its card opens again). Returns the analysis."""
     return set_confirmed(db, offer_id, action_id, None)
+
+
+@router.post("/offers/{offer_id}/analysis/actions/{action_id}/ignore")
+def ignore_action(offer_id: int, action_id: str, db: sqlite3.Connection = Depends(get_db)):
+    """忽略: the user will not do this to-do (the AI read too much into it, it does not apply); it waits folded under 已忽略.
+    Taken back like a confirmation (DELETE .../confirm). A new analysis keeps it for a to-do it lists again."""
+    return set_confirmed(db, offer_id, action_id, now_iso(), ignored=True)
 
 
 @router.post("/offers/{offer_id}/analysis/resolved/{item_id}/restore")
@@ -764,15 +795,19 @@ def apply_mypage(offer_id: int, fields: list[str] | None = Body(None, embed=True
 
 @router.post("/offers/{offer_id}/analysis/waiting/confirm")
 def confirm_waiting(offer_id: int, text: str = Body(..., max_length=300), confirmed: bool = Body(True),
-                    db: sqlite3.Connection = Depends(get_db)):
-    """已确认 of one 等对方 line (given by its text), or with confirmed false taking it back. Returns the analysis."""
+                    ignored: bool = Body(False), db: sqlite3.Connection = Depends(get_db)):
+    """已确认 of one 等对方 line (given by its text), with ignored true its 忽略, or with confirmed false taking either back.
+    Returns the analysis."""
     analysis = get_analysis(db, offer_id)
     if analysis is None:
         raise HTTPException(404, detail={"code": "analyze.not_found"})
     if text not in analysis["waiting"]:
         raise HTTPException(404, detail={"code": "analyze.waiting_not_found"})
+    analysis["waiting_ignored"].pop(text, None)
     if confirmed:
         analysis["waiting_confirmed"][text] = now_iso()
+        if ignored:
+            analysis["waiting_ignored"][text] = analysis["waiting_confirmed"][text]
     else:
         analysis["waiting_confirmed"].pop(text, None)
     write_analysis(db, offer_id, analysis)
@@ -808,7 +843,8 @@ def schedule_action(offer_id: int, action_id: str, edited: ScheduleIn | None = B
                     db: sqlite3.Connection = Depends(get_db)):
     """Puts a to-do on the 日程 tab (a deadline, or the test / interview at that time; the body = the 日程 as the user
     checked and corrected it, its draft otherwise: a to-do without a date needs the body, whose day the user picked);
-    schedule_id = the new 日程. Returns the analysis."""
+    schedule_id = the new 日程. The to-do is 已确认 with it (its 日程 reminds of it from now on).
+    Returns the analysis."""
     analysis = get_analysis(db, offer_id)
     if analysis is None:
         raise HTTPException(404, detail={"code": "analyze.not_found"})
@@ -822,6 +858,7 @@ def schedule_action(offer_id: int, action_id: str, edited: ScheduleIn | None = B
         if edited is None:
             sched["note"] = sched["note"][:5000]
         action["schedule_id"] = insert_schedule(db, offer_id, edited or ScheduleIn(**{k: sched[k] for k in SCHEDULE_KEYS}))
+        action["confirmed_at"] = action.get("confirmed_at") or now_iso()
     write_analysis(db, offer_id, analysis)  # commits, the new 日程 with it
     return get_analysis(db, offer_id)
 
