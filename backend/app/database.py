@@ -12,7 +12,7 @@ OUTBOX_TABLE = """
 CREATE TABLE IF NOT EXISTS outbox (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     offer_id      INTEGER REFERENCES offers(id) ON DELETE CASCADE,  -- NULL: a mail of the mail page about no company (yet)
-    kind          TEXT    NOT NULL,                  -- 'mail' | 'message' | 'approve' | 'decline' (site_action.py)
+    kind          TEXT    NOT NULL,                  -- 'mail' | 'message' | 'approve' | 'decline' | 'cancel' (site_action.py)
     ref_id        INTEGER,                           -- the mail / message that is answered (or forwarded)
     mode          TEXT    NOT NULL DEFAULT '',       -- mail only, as are the next ten: 'forward' | 'new' | '' = an answer to ref_id
     to_addr       TEXT    NOT NULL DEFAULT '',       -- 'Name <a@b>, c@d'

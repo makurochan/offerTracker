@@ -2,6 +2,8 @@
 // The ja values must stay exactly the backend's text: they are what jaLabel() looks the text up by.
 // es: the built-in labels of the エントリーシート (backend/app/es_standard.py); card names the user renamed show as typed.
 // site: the answers of the sites' own forms (backend/app/sync/offer_action.py: APPROVE, REASONS), which take the Japanese.
+// cancel: the same for OfferBox's 承認の取り消し (offer_action.py: CANCEL), looked up by siteLabel() only: its short words
+// (業務内容, インターン …) could just as well be a card name the user typed.
 export default {
   zh: {
     es: {
@@ -97,6 +99,25 @@ export default {
       otherRouteOngoing: '已经通过其他渠道参加选考，还在进行中',
       otherRouteEnded: '已经通过其他渠道参加过选考，已结束',
     },
+    cancel: {
+      ocYes: '有',
+      ocNo: '没有',
+      ocInterview: '面谈、面试（包括线上）',
+      ocSession: '说明会',
+      ocScreening: '书类选考',
+      ocIntern: '实习',
+      ocNotAdopted: '没有被录用',
+      ocOthersFirst: '想优先其他公司的选考',
+      ocNotFit: '感觉不适合自己',
+      ocSlow: '联系太慢',
+      ocSilent: '联系不上了',
+      ocTerms: '条件（待遇、工作时间、工作地点、福利）',
+      ocCulture: '公司风气 / 企业文化',
+      ocPeople: '公司内的人际关系 / 负责人的为人',
+      ocWork: '工作内容',
+      ocStability: '业务的稳定性 / 成长性',
+      ocGrowth: '感觉自己得不到成长',
+    },
   },
   en: {
     es: {
@@ -189,6 +210,25 @@ export default {
       otherRouteOngoing: 'Already in their selection through another route, still going on',
       otherRouteEnded: 'Already went through their selection through another route, finished',
     },
+    cancel: {
+      ocYes: 'Yes',
+      ocNo: 'No',
+      ocInterview: 'Casual meeting or interview (online too)',
+      ocSession: 'Information session',
+      ocScreening: 'Document screening',
+      ocIntern: 'Internship',
+      ocNotAdopted: 'I was not selected',
+      ocOthersFirst: 'I want to put other companies first',
+      ocNotFit: 'I felt it is not for me',
+      ocSlow: 'They are slow to reply',
+      ocSilent: 'They stopped replying',
+      ocTerms: 'Conditions (pay, hours, location, benefits)',
+      ocCulture: 'Company culture',
+      ocPeople: 'People at the company',
+      ocWork: 'The work itself',
+      ocStability: 'Stability or growth of the business',
+      ocGrowth: 'I do not expect to grow there',
+    },
   },
   ja: {
     es: {
@@ -280,6 +320,25 @@ export default {
       competitor: '同業他社の選考を受けている/受ける予定',
       otherRouteOngoing: 'すでに別ルートで選考を受けていて選考中',
       otherRouteEnded: 'すでに別ルートで選考を受けていて選考終了',
+    },
+    cancel: {
+      ocYes: 'はい',
+      ocNo: 'いいえ',
+      ocInterview: '面談・面接（web開催も含む）',
+      ocSession: '説明会',
+      ocScreening: '書類選考',
+      ocIntern: 'インターン',
+      ocNotAdopted: '不採用となったため',
+      ocOthersFirst: '他の企業の選考を優先したいため',
+      ocNotFit: '自分には合わないと感じたため',
+      ocSlow: '連絡が遅いため',
+      ocSilent: '音信不通になったため',
+      ocTerms: '条件面（待遇、勤務時間、勤務地、福利厚生）',
+      ocCulture: '企業の社風/企業文化',
+      ocPeople: '社内の人間関係/担当者の人柄',
+      ocWork: '業務内容',
+      ocStability: '事業の安定性/成長性',
+      ocGrowth: '自らの成長が期待できない',
     },
   },
 }

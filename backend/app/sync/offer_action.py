@@ -1,9 +1,10 @@
-"""Answers an offer on its site: 承認 / 受諾 (approve) or 辞退 (decline), on OfferBox and TechOffer.
+"""Answers an offer on its site: 承認 / 受諾 (approve) or 辞退 (decline), on OfferBox and TechOffer; on OfferBox an approved
+offer can also be given up later: オファー承認の取り消し (cancel).
 Run as ``python -m app.sync.offer_action``.
 
 What to do comes through OFFER_ACTION (JSON: source, external_id, action, choice (approve: the answer the site asks for),
-reasons [{value, details}] (decline), detail (the free text / message)); the result is reported like a scraper's (see
-browser.py). Fitted to the pages as they were on 2026-12-02:
+reasons [{value, details}] (decline), cancel {contact, reason} (cancel, see CANCEL), detail (the free text / message)); the
+result is reported like a scraper's (see browser.py). Fitted to the pages as they were on 2026-12-02:
 
 OfferBox
 - offer page  /v2/soffer/offerapprove/<id>: 「承認する」(#gtm_offer_approve_button_click) opens #modal-message-confirm, whose
@@ -11,6 +12,10 @@ OfferBox
   (#form_approve) is pressed.
 - decline page /v2/soffer/decline/<id>: #decline-form with the reason radios (REASON, one, required) and
   declined_description; the 辞退する button opens #declineModal, whose OK (#decline-submit-button) submits the form.
+- cancel page  /v2/soffer/offercancel/<id> (fitted 2026-12-24), linked from the offer page as 「オファー承認の取り消し」 while the
+  offer is approved; it leads back to the list once it is not. Its form posts to itself: MESSAGE (required, sent to the
+  company), the radios COMPANY_CONTACT and CANCEL_REASON (required, not shown to the company) with the checkboxes and text
+  boxes of CANCEL opening under them. #submit-btn asks 「オファー承認を取り消します。よろしいですか？」 with a native confirm().
 
 TechOffer (a Next.js app; its data comes from api.techoffer.jp)
 - 「受諾にすすむ」 on /offer/<id> opens a panel ([data-testid=accept-sticky]): the answer radios name=level (0 = 選考に進みたい,
@@ -39,6 +44,8 @@ from .browser import SyncError, main
 
 OB_APPROVE_PAGE = f"{offerbox.BASE}/v2/soffer/offerapprove/{{id}}"
 OB_DECLINE_PAGE = f"{offerbox.BASE}/v2/soffer/decline/{{id}}"
+OB_CANCEL_PAGE = f"{offerbox.BASE}/v2/soffer/offercancel/{{id}}"
+OB_APPROVE_BUTTON = "#gtm_offer_approve_button_click"
 TO_OFFER_PAGE = f"{techoffer.BASE}/offer/{{id}}"
 TO_QUESTIONNAIRE = f"{techoffer.BASE}/offer/{{id}}/questionnaire"
 TO_DETAIL_API = "/offer/nuser/fetch?offer_id="
@@ -90,6 +97,43 @@ APPROVE = {
 }
 TO_ACCEPT_API = "/offer/nuser/update"
 
+# 承認の取り消し per site (only where the site has it): the message to the company is required, then two questions, contact and
+# reason, each answered with one item. name = the radios' name on the form; an item: value (what the radio takes), label,
+# details (checkboxes that open under it, value = their name; one at least must be chosen here when there are any), text = the
+# text box that opens for 「その他（自由記述）」, text_for = the detail that opens it ('' = the item itself).
+# after_contact: the item is only offered when the contact question was answered はい (CONTACT_YES).
+CONTACT_YES = "1"
+
+
+def _item(value: str, label: str, details: tuple = (), text: str = "", text_for: str = "", after_contact: bool = False) -> dict:
+    return {"value": value, "label": label, "details": [{"value": v, "label": d} for v, d in details],
+            "text": text, "text_for": text_for, "after_contact": after_contact}
+
+
+CANCEL = {
+    "offerbox": {
+        "contact": {"name": "COMPANY_CONTACT", "items": [
+            _item(CONTACT_YES, "はい", (
+                ("KIND_OF_CONTACT_INTERVIEW", "面談・面接（web開催も含む）"), ("KIND_OF_CONTACT_INFORMATION_SESSION", "説明会"),
+                ("KIND_OF_CONTACT_DOCUMENT_SCREENING", "書類選考"), ("KIND_OF_CONTACT_INTERN", "インターン"),
+                ("KIND_OF_CONTACT_OTHER", "その他（自由記述）")), "KIND_OF_CONTACT_OTHER_TEXT", "KIND_OF_CONTACT_OTHER"),
+            _item("2", "いいえ")]},
+        "reason": {"name": "CANCEL_REASON", "items": [
+            _item("1", "不採用となったため"),
+            _item("2", "他の企業の選考を優先したいため"),
+            _item("3", "自分には合わないと感じたため", (
+                ("NOT_FIT_POINT_WORK_CONDITION", "条件面（待遇、勤務時間、勤務地、福利厚生）"),
+                ("NOT_FIT_POINT_CORPORATE_CULTURE", "企業の社風/企業文化"), ("NOT_FIT_POINT_PERSONALITY", "社内の人間関係/担当者の人柄"),
+                ("NOT_FIT_POINT_BUSINESS_CONTENT", "業務内容"),
+                ("NOT_FIT_POINT_BUSINESS_STABILITY_AND_GROWTH_POTENTIAL", "事業の安定性/成長性"),
+                ("NOT_FIT_POINT_CAN_NOT_EXPECT_MY_OWN_GROWTH", "自らの成長が期待できない"),
+                ("NOT_FIT_POINT_OTHER", "その他（自由記述）")), "NOT_FIT_POINT_OTHER_TEXT", "NOT_FIT_POINT_OTHER", after_contact=True),
+            _item("4", "連絡が遅いため"),
+            _item("5", "音信不通になったため"),
+            _item("6", "その他（自由記述）", text="CANCEL_REASON_OTHER_TEXT")]},
+    },
+}
+
 WAIT_PAGE = 10  # seconds a page gets to draw its buttons / dialog
 WAIT_POST = 30_000  # ms the site gets to answer the form
 
@@ -111,6 +155,37 @@ def check_reasons(source: str, picks: list[dict]) -> str | None:
             return "offer_action.need_details"
         if len(details) > 1 and not item["detail_multi"]:
             return "offer_action.bad_reason"
+    return None
+
+
+def cancel_item(source: str, question: str, answer: dict) -> dict | None:
+    items = CANCEL.get(source, {}).get(question, {}).get("items", [])
+    return next((i for i in items if i["value"] == (answer or {}).get("value")), None)
+
+
+def opens_text(item: dict, details: list[str]) -> bool:
+    """Whether the text box of a CANCEL item is open for these details."""
+    return bool(item["text"]) and (not item["text_for"] or item["text_for"] in details)
+
+
+def check_cancel(source: str, answers: dict, message: str) -> str | None:
+    """None when message and answers {contact, reason: {value, details, text}} fit the site's form, else an error code."""
+    if source not in CANCEL:
+        return "offer_action.unsupported"
+    if not message.strip():
+        return "offer_action.need_message"
+    for question, code in (("contact", "offer_action.need_contact"), ("reason", "offer_action.bad_cancel_reason")):
+        answer = answers.get(question) or {}
+        details = answer.get("details") or []
+        item = cancel_item(source, question, answer)
+        if item is None or (item["after_contact"] and answers["contact"]["value"] != CONTACT_YES):
+            return code
+        if len(set(details)) != len(details) or not set(details) <= {d["value"] for d in item["details"]}:
+            return code
+        if item["details"] and not details:
+            return "offer_action.need_cancel_details"
+        if opens_text(item, details) and not (answer.get("text") or "").strip():
+            return "offer_action.need_cancel_text"
     return None
 
 
@@ -150,8 +225,10 @@ def tick(input_loc, site: str) -> None:
 
 # ---------- OfferBox ----------
 
-def ob_submit(page: Page, button, path: str, offer_id: str) -> None:
-    """Presses the button that submits the form and checks the site took it (the form posts to ``path``)."""
+def ob_submit(page: Page, button, path: str, offer_id: str, gone: str = OB_APPROVE_BUTTON,
+              still_there: str = "offer_action.unconfirmed") -> None:
+    """Presses the button that submits the form and checks the site took it: the form posts to ``path``, and afterwards the
+    offer page has no ``gone`` any more (its 承認 / 辞退 buttons; the 承認の取り消し link), else ``still_there`` is raised."""
     try:
         with page.expect_response(lambda r: r.request.method == "POST" and path in r.url, timeout=WAIT_POST) as info:
             button.click()
@@ -161,15 +238,14 @@ def ob_submit(page: Page, button, path: str, offer_id: str) -> None:
     if status >= 400:
         raise SyncError("offer_action.rejected", site="OfferBox", status=status)
     page.wait_for_load_state("load", timeout=45000)
-    # the offer page without its 承認 / 辞退 buttons = answered
     page.goto(OB_APPROVE_PAGE.format(id=offer_id), wait_until="load", timeout=45000)
-    if visible(page, "#gtm_offer_approve_button_click", 3):
-        raise SyncError("offer_action.unconfirmed", site="OfferBox")
+    if visible(page, gone, 3):
+        raise SyncError(still_there, site="OfferBox")
 
 
 def ob_approve(page: Page, offer_id: str, choice: str, message: str) -> None:
     page.goto(OB_APPROVE_PAGE.format(id=offer_id), wait_until="load", timeout=45000)
-    opener = visible(page, "#gtm_offer_approve_button_click")
+    opener = visible(page, OB_APPROVE_BUTTON)
     if opener is None:
         raise SyncError("offer_action.not_waiting", site="OfferBox")
     opener.click()
@@ -201,6 +277,55 @@ def ob_decline(page: Page, offer_id: str, picks: list[dict], detail: str) -> Non
     if ok is None:
         raise SyncError("offer_action.form_not_found", site="OfferBox")
     ob_submit(page, ok, f"/soffer/decline/{offer_id}", offer_id)
+
+
+def ob_fill(page: Page, selector: str, text: str) -> None:
+    box = visible(page, selector, 3)
+    if box is None or not box.is_enabled():
+        raise SyncError("offer_action.form_not_found", site="OfferBox")
+    box.fill(text)
+
+
+def ob_cancel(page: Page, offer_id: str, answers: dict, message: str) -> None:
+    path = f"/soffer/offercancel/{offer_id}"
+    page.goto(OB_CANCEL_PAGE.format(id=offer_id), wait_until="load", timeout=45000)
+    if path not in page.url:  # sent back to the list: not approved (any more)
+        raise SyncError("offer_action.not_approved", site="OfferBox")
+    form = f"form[action$='{path}']"
+    button = visible(page, f"{form} #submit-btn")
+    if button is None:
+        raise SyncError("offer_action.form_not_found", site="OfferBox")
+    ob_fill(page, f"{form} textarea[name=MESSAGE]", message)
+    # contact first: はい shows one more reason, and changing it clears what is under it
+    for question in ("contact", "reason"):
+        answer, item = answers[question], cancel_item("offerbox", question, answers[question])
+        details = answer.get("details") or []
+        inputs = [f"input[name={CANCEL['offerbox'][question]['name']}][value='{item['value']}']", *(f"input[name={d}]" for d in details)]
+        for selector in inputs:
+            field = page.locator(f"{form} {selector}")
+            if field.count() != 1 or visible(page, f"{form} label:has({selector})", 3) is None:
+                raise SyncError("offer_action.form_not_found", site="OfferBox")
+            tick(field, "OfferBox")
+        if opens_text(item, details):
+            ob_fill(page, f"{form} textarea[name={item['text']}]", answer["text"].strip())
+
+    asked = []
+
+    def confirm(dialog) -> None:  # the page's own confirm(); Playwright would answer it with キャンセル
+        asked.append("取り消します" in dialog.message)
+        dialog.accept() if asked[-1] else dialog.dismiss()
+
+    page.on("dialog", confirm)
+    try:
+        ob_submit(page, button, path, offer_id, gone=f"a[href*='{path}']", still_there="offer_action.not_cancelled")
+    except SyncError as e:
+        if asked and not any(asked):  # another question than the one expected: answered no, nothing was sent
+            raise SyncError("offer_action.form_not_found", site="OfferBox") from e
+        raise
+    finally:
+        page.remove_listener("dialog", confirm)
+    if f"/soffer/offerapprove/{offer_id}" not in page.url:  # not the offer page: a missing link proves nothing there
+        raise SyncError("offer_action.unconfirmed", site="OfferBox")
 
 
 # ---------- TechOffer ----------
@@ -319,7 +444,7 @@ def to_approve(page: Page, offer_id: str, choice: str, message: str) -> None:
 SITES = {
     "offerbox": {"profile": "offerbox_profile", "start": f"{offerbox.BASE}/v2/sindex", "base": offerbox.BASE,
                  "markers": offerbox.LOGIN_MARKERS, "label": "OfferBox",
-                 "approve": ob_approve, "decline": ob_decline},
+                 "approve": ob_approve, "decline": ob_decline, "cancel": ob_cancel},
     "techoffer": {"profile": "techoffer_profile", "start": techoffer.OFFER_URL, "base": techoffer.BASE,
                   "markers": techoffer.LOGIN_MARKERS, "label": "TechOffer",
                   "approve": to_approve, "decline": to_decline},
@@ -338,6 +463,11 @@ def reader(job: dict):
                     raise SyncError("offer_action.bad_choice")
                 message = (job.get("detail") or "").strip() if APPROVE[job["source"]]["message"] else ""
                 site["approve"](page, offer_id, choice, message)
+            elif job["action"] == "cancel":
+                answers, message = job.get("cancel") or {}, (job.get("detail") or "").strip()
+                if code := check_cancel(job["source"], answers, message):
+                    raise SyncError(code)
+                site["cancel"](page, offer_id, answers, message)
             else:
                 picks = job.get("reasons") or []
                 if code := check_reasons(job["source"], picks):

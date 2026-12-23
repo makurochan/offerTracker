@@ -2093,7 +2093,7 @@ While the page opens, "Loading…" appears briefly in the middle. If the offer h
 | Back link | **← Back to list** in the top-left corner takes you back to the offer list. |
 | Header | Company logo, company name, current status, position, source, and a row of buttons (usually on the right; when the position is long they wrap onto a line below the company name). |
 | Status bar | A four-step progress bar (Reviewing / In selection / On hold / Offered) with a button on the right for advancing the status. |
-| Job site reply card | Appears only when the offer came from OfferBox / TechOffer and the site is still waiting for your answer (or you have just answered). See "Accepting or declining an offer on the job site". |
+| Job site reply card | Appears only when the offer came from OfferBox / TechOffer and the site is still waiting for your answer (or you have just answered), or when the offer is already approved (承認済み) on OfferBox. See "Accepting or declining an offer on the job site". |
 | Tab navigation | 9 tabs in total: Overview, Schedule, Company research, ES, AI analysis, Messages, Mail, Images / Videos, Notes ("Images / Videos" is one tab). |
 | Tab content | The content of the selected tab. |
 
@@ -2501,6 +2501,7 @@ You can't write an entry by hand here: the form at the top saves the "Next actio
 | Adding a schedule | "Schedule: title". The time is the schedule's start time and the note is the schedule's note. If you later edit the schedule, the entry is updated; if you delete the schedule, the entry is deleted too. |
 | Approving an offer on the job site | "Offer accepted on OfferBox". Any message you attached is shown in the note. |
 | Declining an offer on the job site | "Offer declined on OfferBox (reason)". The reason in parentheses is shown in the interface language (older entries still use the original Japanese wording from the site's form); the decline details you wrote are shown in the note. |
+| Withdrawing from an approved offer on OfferBox | "Accepted offer withdrawn on OfferBox (reason)". The message sent to the company is shown in the note. |
 | Syncing, sending mail or messages, etc. | Written by the respective feature. See [7-1 Syncing from a job site (OfferBox / TechOffer)](#7-1-syncing-from-a-job-site-offerbox--techoffer) See [11-6 Mail in the offer details](#11-6-mail-in-the-offer-details) |
 
 For entries that come from schedules, the type name follows the schedule type: Interview shows "Interview"; Casual talk and Info session show "Casual talk"; Test and Aptitude test show "Test / coding test"; Internship, Deadline and Other show "Note".
@@ -2928,7 +2929,8 @@ For offers synced from OfferBox / TechOffer, you can answer right from the detai
 A card appears between the status bar and the tab navigation when:
 
 - the offer was synced from OfferBox or TechOffer (offers added by hand don't have this card), and
-- the site is still waiting for your answer: on OfferBox the status is "承認待ち", "再オファー" or "保留"; on TechOffer it is "未回答" or "保留".
+- the site is still waiting for your answer: on OfferBox the status is "承認待ち", "再オファー" or "保留"; on TechOffer it is "未回答" or "保留"; or
+- the offer is already approved on OfferBox ("承認済み"). The card is then for withdrawing; see "Withdrawing from an approved offer" below. TechOffer has no such function.
 
 The card says "This offer is waiting for your answer on OfferBox", and if a reply deadline is set, it also shows "Reply by 2026-12-18 (5 days left)". On the right are two buttons: **Decline** and a blue **Approve**.
 
@@ -2996,6 +2998,21 @@ The card says "This offer is waiting for your answer on OfferBox", and if a repl
 > [!CAUTION]
 > Both approving and declining really submit your answer on the job site. The company will see it, and it cannot be undone after submitting. Check the company name once more before the final confirmation.
 
+#### Withdrawing from an approved offer (OfferBox only)
+
+If you approved an offer on OfferBox and then decide against it, you can cancel the approval, the same as "オファー承認の取り消し" on the site. The card says "You approved this offer on OfferBox" and has only a red **Withdraw** on the right.
+
+1. Click **Withdraw**. The "Withdraw from an approved offer · company name" dialog opens.
+2. Write the "Message to the company" (required, up to 2000 characters). It is sent to the company as is, so Japanese is best.
+3. Answer "Did you get to talk with the company directly after approving?" (required). With "Yes", also choose at least one kind of contact.
+4. Choose the "Reason" (required, not shown to the company). "I felt it is not for me" appears only when the previous answer is "Yes", and needs at least one detail. "Other (free text)" needs its text filled in.
+5. Click **Withdraw**, then **Withdraw** again in the "Confirm withdrawal" box.
+
+On success the status becomes "Declined" automatically (an offer already in an ended status stays as it is), and "Accepted offer withdrawn on OfferBox (reason)" is added to the progress log, with the message to the company in its note.
+
+> [!CAUTION]
+> A withdrawn offer cannot be brought back; do not withdraw while a selection is under way. Open かんたん日程調整 (easy scheduling) invitations of this company are declined too.
+
 #### What happens after you submit
 
 1. "Submitted; Chrome is doing it in the background…" appears in the bottom-right corner and the dialog closes.
@@ -3029,6 +3046,7 @@ Failure reasons and what to do:
 |---|---|
 | On OfferBox this offer no longer waits for an answer (expired or already answered), so nothing was done. Sync to check its status | The offer can no longer be answered on the site. Sync once so the local status catches up. |
 | The OfferBox page did not look as expected and its buttons were not found, so nothing was submitted. A screenshot is saved in the data folder | The site has changed or the page didn't load; nothing was submitted. You can try again later; the screenshot is saved under `backend/data/` (`offerbox_action_failed.png` or `techoffer_action_failed.png`). |
+| OfferBox did not take the withdrawal; the offer is still approved there. Check what you entered, or do it on the site | When withdrawing from an approved offer, the site did not accept the form; the offer is unchanged. Correct what you entered and try again, or cancel it on the site. |
 | OfferBox refused it (…) | The site did not accept this submission. Check the situation on the site. |
 | Could not confirm that OfferBox took it; it may have gone through. Check on the site | It was submitted but no result was seen. **Don't retry right away**; first check on the site whether it went through, then sync once. |
 | Auto login to OfferBox did not work. Check the account in the settings | The account or password saved in Settings is wrong. Correct it in Settings and try again. |
@@ -6635,7 +6653,7 @@ Grouped by feature. In each row, the left side is what you see, and the right si
 | Uploading shows "Upload failed: the backend cannot be reached" | The app's backend is not running or is restarting. Make sure the startup window is still open, and upload again a little later. |
 | Dragging in a PDF or Word file does nothing | The "Images / Videos" tab only accepts images, videos and audio; other files are ignored without any message. |
 | Pasting a screenshot with Ctrl + V does nothing | Paste-to-upload does not trigger while the cursor is in an input box. Click an empty part of the page first. |
-| The detail page has no "Approve / Decline" card | Only offers that came from OfferBox / TechOffer sync and whose site status is still waiting for your answer have it. Sync once first. |
+| The detail page has no "Approve / Decline" card | Only offers that came from OfferBox / TechOffer sync and whose site status is still waiting for your answer have it; an offer already approved on OfferBox has only "Withdraw". Sync once first. |
 | Approving / declining shows "This offer is not waiting for an answer, …" or "… this offer no longer waits for an answer (expired or already answered), so nothing was done. …" | The offer can no longer be answered on the site, and the app submitted nothing. Sync once to check the latest status. |
 | Approve / decline shows "failed", with the reason "The … page did not look as expected and its buttons were not found, so nothing was submitted. …" or "… refused it (…)" | Nothing was submitted. Act on the site directly, then sync once. The log is in `backend/data/<site name>_action.log`, and a screenshot of the page at that moment is in `backend/data/<site name>_action_failed.png`. |
 | Approve / decline shows "failed", with the reason "Could not confirm that … took it; it may have gone through. Check on the site" | **Do not retry right away.** Check on the site first, then sync once. The log and screenshot are in the same places as above. |

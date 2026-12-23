@@ -14,6 +14,7 @@ export default {
     sent_message: '已发送站内消息',
     offer_approved: '已在 {site} 接受 Offer',
     offer_declined: '已在 {site} 辞退 Offer（{reason}）',
+    offer_cancelled: '已在 {site} 取消承认，辞退 Offer（{reason}）',
     snapshot_before_restore: '恢复前自动备份',
   },
   en: {
@@ -28,6 +29,7 @@ export default {
     sent_message: 'Site message sent',
     offer_approved: 'Offer accepted on {site}',
     offer_declined: 'Offer declined on {site} ({reason})',
+    offer_cancelled: 'Accepted offer withdrawn on {site} ({reason})',
     snapshot_before_restore: 'Automatic backup before restore',
   },
   ja: {
@@ -42,6 +44,7 @@ export default {
     sent_message: 'メッセージを送信',
     offer_approved: '{site} でオファーを承認・受諾',
     offer_declined: '{site} でオファーを辞退（{reason}）',
+    offer_cancelled: '{site} でオファー承認を取り消し（{reason}）',
     snapshot_before_restore: '復元前の自動バックアップ',
   },
 };

@@ -5,7 +5,7 @@ import { api, codeMessage } from '../api'
 import { confirmDialog } from '../confirm'
 import { daysUntil, formatDate, formatDateTime } from '../constants'
 import { currentLocale } from '../i18n'
-import { jaLabel } from '../jaLabels'
+import { siteLabel } from '../jaLabels'
 import { toast } from '../toast'
 import Modal from './Modal.vue'
 
@@ -13,7 +13,8 @@ import Modal from './Modal.vue'
 // in the background (like a reply); the card shows it while it runs and what came of it, then reloads the offer for its new
 // status. The 辞退 dialog follows the site's own form (info.decline): one reason or several, each with the details the site
 // asks for, and a free text box where the site has one. Accepting asks for the site's answer and message where it has them
-// (TechOffer), else it is only confirmed (OfferBox).
+// (TechOffer), else it is only confirmed (OfferBox). An offer approved before can be given up where the site allows it
+// (OfferBox: オファー承認の取り消し, info.cancel): a message to the company and two questions, each with one answer.
 const props = defineProps({ offer: { type: Object, required: true } })
 const emit = defineEmits(['update:offer'])
 const { t } = useI18n()
@@ -23,16 +24,20 @@ const submitting = ref(false)
 // picks: reason value -> chosen details (a reason is chosen while it has a key)
 const declineForm = reactive({ open: false, picks: {}, detail: '' })
 const approveForm = reactive({ open: false, choice: '', message: '' })
+const noAnswer = () => ({ value: '', details: [], text: '' })
+const cancelForm = reactive({ open: false, message: '', contact: noAnswer(), reason: noAnswer() })
 const DAY = 24 * 3600 * 1000
 
 const last = computed(() => info.value?.last)
 const running = computed(() => ['pending', 'sending'].includes(last.value?.status))
 // a finished answer stays on the card for a day; a failed one until the next try, or until a sync shows the offer
-// no longer waits (answered on the site itself)
-const lastShown = computed(() => last.value && (running.value || (last.value.status === 'failed' && info.value?.waiting)
+// can no longer be answered / given up (done on the site itself)
+const lastShown = computed(() => last.value && (running.value || (last.value.status === 'failed' && (last.value.kind === 'cancel' ? info.value?.cancelable : info.value?.waiting))
   || (last.value.status === 'sent' && Date.now() - new Date(last.value.sent_at).getTime() < DAY)))
-const shown = computed(() => info.value?.supported && (info.value.waiting || lastShown.value))
+const shown = computed(() => info.value?.supported && (info.value.waiting || info.value.cancelable || lastShown.value))
 const canAnswer = computed(() => info.value?.waiting && !running.value)
+const canCancel = computed(() => info.value?.cancelable && !running.value)
+const title = computed(() => t(info.value.waiting ? 'siteAction.waitingTitle' : info.value.cancelable ? 'siteAction.approvedTitle' : 'siteAction.title', { site: info.value.site }))
 const deadline = computed(() => {
   const d = props.offer.deadline
   if (!d) return ''
@@ -42,9 +47,9 @@ const deadline = computed(() => {
 })
 const can = (action) => info.value?.actions.includes(action)
 const approveCfg = computed(() => info.value?.approve ?? { label: '', choices: [], message: false })
-// the sites' own words (承認する / 受諾する, reasons, details) come from the backend in Japanese: jaLabel shows them translated
-const approveLabel = computed(() => (approveCfg.value.label ? jaLabel(approveCfg.value.label) : t('siteAction.approve')))
-const actionLabel = (kind) => (kind === 'approve' ? approveLabel.value : t('siteAction.decline'))
+// the sites' own words (承認する / 受諾する, reasons, details) come from the backend in Japanese: siteLabel shows them translated
+const approveLabel = computed(() => (approveCfg.value.label ? siteLabel(approveCfg.value.label) : t('siteAction.approve')))
+const actionLabel = (kind) => (kind === 'approve' ? approveLabel.value : t(kind === 'cancel' ? 'siteAction.cancel' : 'siteAction.decline'))
 
 const cfg = computed(() => info.value?.decline ?? { multi: false, text: 'always', items: [] })
 const picked = computed(() => Object.entries(declineForm.picks).map(([value, details]) => ({ value, details })))
@@ -64,6 +69,26 @@ const declineReady = computed(() => picked.value.length > 0 && !missingDetails.v
 const showText = computed(() => cfg.value.text === 'always'
   || picked.value.some((p) => cfg.value.text_values?.includes(p.value) || p.details.some((d) => cfg.value.text_values?.includes(d))))
 
+// 承認の取り消し: the two questions of the site's form. 「自分には合わないと感じたため」 is only offered after a contact, and the
+// text box only opens for 「その他（自由記述）」
+const HAD_CONTACT = '1'
+const questions = computed(() => ['contact', 'reason'].map((key) => ({
+  key,
+  title: t(key === 'contact' ? 'siteAction.cancelContact' : 'siteAction.cancelReason'),
+  items: (info.value?.cancel?.[key].items ?? []).filter((i) => !i.after_contact || cancelForm.contact.value === HAD_CONTACT),
+})))
+const opensText = (item, a) => !!item.text && a.value === item.value && (!item.text_for || a.details.includes(item.text_for))
+function pickAnswer(key, value) {
+  cancelForm[key] = { ...noAnswer(), value }
+  const reason = info.value.cancel.reason.items.find((i) => i.value === cancelForm.reason.value)
+  if (reason?.after_contact && cancelForm.contact.value !== HAD_CONTACT) cancelForm.reason = noAnswer()
+}
+const cancelReady = computed(() => !!cancelForm.message.trim() && questions.value.every(({ key, items }) => {
+  const a = cancelForm[key]
+  const item = items.find((i) => i.value === a.value)
+  return item && (!item.details.length || a.details.length) && (!opensText(item, a) || a.text.trim())
+}))
+
 function lastText() {
   const l = last.value
   const what = actionLabel(l.kind)
@@ -76,13 +101,15 @@ function lastText() {
 // the backend's own Japanese summary where that cannot be read
 const lastReasons = computed(() => {
   const l = last.value
+  const sep = currentLocale() === 'en' ? ', ' : '、'
+  const show = (label, details) => siteLabel(label) + (details?.length ? `（${details.map(siteLabel).join(sep)}）` : '')
+  if (l?.kind === 'cancel') return show(l.cancel_reason.label, l.cancel_reason.details)
   if (l?.kind !== 'decline') return ''
   try {
     const picks = JSON.parse(l.subject)
     if (!Array.isArray(picks)) return l.reasons_text ?? '' // the first OfferBox release stored the bare reason value
     const labelOf = (v) => cfg.value.items.find((r) => r.value === v)?.label ?? v
-    const sep = currentLocale() === 'en' ? ', ' : '、'
-    return picks.map((p) => jaLabel(labelOf(p.value)) + (p.details?.length ? `（${p.details.map(jaLabel).join(sep)}）` : '')).join(sep)
+    return picks.map((p) => show(labelOf(p.value), p.details)).join(sep)
   } catch {
     return l.reasons_text ?? ''
   }
@@ -158,7 +185,7 @@ function openDecline() {
 
 async function decline() {
   if (!picked.value.length) return toast(t('siteAction.needReason'), 'err')
-  if (missingDetails.value.length) return toast(t('siteAction.needDetails', { reason: jaLabel(missingDetails.value[0].label) }), 'err')
+  if (missingDetails.value.length) return toast(t('siteAction.needDetails', { reason: siteLabel(missingDetails.value[0].label) }), 'err')
   const ok = await confirmDialog(t('siteAction.declineConfirm', { company: props.offer.company, site: info.value.site }), {
     title: t('siteAction.declineTitle'), okText: t('siteAction.decline'), danger: true,
   })
@@ -166,18 +193,34 @@ async function decline() {
   const data = { action: 'decline', reasons: picked.value, detail: showText.value ? declineForm.detail.trim() : '' }
   if (await start(data)) declineForm.open = false
 }
+
+function openCancel() {
+  Object.assign(cancelForm, { open: true, message: '', contact: noAnswer(), reason: noAnswer() })
+}
+
+async function cancelApproval() {
+  const ok = await confirmDialog(t('siteAction.cancelConfirm', { company: props.offer.company, site: info.value.site }), {
+    title: t('siteAction.cancelTitle'), okText: t('siteAction.cancelSubmit'), danger: true,
+  })
+  if (!ok) return
+  const data = { action: 'cancel', contact: cancelForm.contact, reason: cancelForm.reason, detail: cancelForm.message.trim() }
+  if (await start(data)) cancelForm.open = false
+}
 </script>
 
 <template>
   <div v-if="shown" class="card site-action" :class="{ waiting: info.waiting }">
     <div class="sa-main">
       <div class="sa-text">
-        <strong>{{ info.waiting ? $t('siteAction.waitingTitle', { site: info.site }) : $t('siteAction.title', { site: info.site }) }}</strong>
+        <strong>{{ title }}</strong>
         <span v-if="info.waiting && deadline" class="muted small">{{ deadline }}</span>
       </div>
       <div v-if="canAnswer" class="sa-buttons">
         <button v-if="can('decline')" class="btn" :disabled="submitting" @click="openDecline">{{ $t('siteAction.decline') }}</button>
         <button v-if="can('approve')" class="btn primary" :disabled="submitting" @click="approve">{{ approveLabel }}</button>
+      </div>
+      <div v-else-if="canCancel" class="sa-buttons">
+        <button class="btn danger" :disabled="submitting" @click="openCancel">{{ $t('siteAction.cancel') }}</button>
       </div>
     </div>
     <div v-if="lastShown" class="sa-last" :class="last.status">
@@ -191,7 +234,7 @@ async function decline() {
         <legend>{{ $t('siteAction.acceptChoice') }}<em>*</em></legend>
         <label v-for="c in approveCfg.choices" :key="c.value" class="reason">
           <input v-model="approveForm.choice" type="radio" name="accept-choice" :value="c.value" />
-          <span>{{ jaLabel(c.label) }}</span>
+          <span>{{ siteLabel(c.label) }}</span>
         </label>
       </fieldset>
       <label v-if="approveCfg.message" class="field">
@@ -213,7 +256,7 @@ async function decline() {
               :type="cfg.multi ? 'checkbox' : 'radio'" name="decline-reason" :checked="isPicked(r)"
               @change="toggleReason(r, $event.target.checked)"
             />
-            <span>{{ jaLabel(r.label) }}</span>
+            <span>{{ siteLabel(r.label) }}</span>
           </label>
           <div v-if="isPicked(r) && r.details.length" class="details">
             <span class="muted small">{{ r.detail_multi ? $t('siteAction.detailsMulti') : $t('siteAction.detailsOne') }}</span>
@@ -222,7 +265,7 @@ async function decline() {
                 :type="r.detail_multi ? 'checkbox' : 'radio'" :name="`decline-detail-${r.value}`"
                 :checked="declineForm.picks[r.value].includes(d)" @change="toggleDetail(r, d, $event.target.checked)"
               />
-              <span>{{ jaLabel(d) }}</span>
+              <span>{{ siteLabel(d) }}</span>
             </label>
           </div>
         </div>
@@ -234,6 +277,40 @@ async function decline() {
       <template #footer>
         <button class="btn" @click="declineForm.open = false">{{ $t('common.cancel') }}</button>
         <button class="btn danger" :disabled="submitting || !declineReady" @click="decline">{{ $t('siteAction.declineSubmit') }}</button>
+      </template>
+    </Modal>
+
+    <Modal v-if="cancelForm.open" :title="$t('siteAction.cancelDialog', { company: offer.company })" width="600px" @close="cancelForm.open = false">
+      <p class="warn-note">{{ $t('siteAction.cancelWarn') }}</p>
+      <label class="field gap">
+        <span>{{ $t('siteAction.cancelMessage') }}<em>*</em></span>
+        <textarea v-model="cancelForm.message" class="textarea" rows="5" maxlength="2000" :placeholder="$t('siteAction.cancelMessageHint')" />
+      </label>
+      <fieldset v-for="q in questions" :key="q.key" class="reasons multi">
+        <legend>{{ q.title }}<em>*</em></legend>
+        <div v-for="i in q.items" :key="i.value" class="reason-block" :class="{ on: cancelForm[q.key].value === i.value && (i.details.length || i.text) }">
+          <label class="reason">
+            <input type="radio" :name="`cancel-${q.key}`" :checked="cancelForm[q.key].value === i.value" @change="pickAnswer(q.key, i.value)" />
+            <span>{{ siteLabel(i.label) }}</span>
+          </label>
+          <template v-if="cancelForm[q.key].value === i.value">
+            <div v-if="i.details.length" class="details">
+              <span class="muted small">{{ $t('siteAction.cancelDetails') }}</span>
+              <label v-for="d in i.details" :key="d.value" class="reason">
+                <input v-model="cancelForm[q.key].details" type="checkbox" :value="d.value" />
+                <span>{{ siteLabel(d.label) }}</span>
+              </label>
+            </div>
+            <textarea
+              v-if="opensText(i, cancelForm[q.key])" v-model="cancelForm[q.key].text" class="textarea other-text" rows="2" maxlength="1000"
+              :placeholder="$t('siteAction.cancelText')" :aria-label="$t('siteAction.cancelText')"
+            />
+          </template>
+        </div>
+      </fieldset>
+      <template #footer>
+        <button class="btn" @click="cancelForm.open = false">{{ $t('common.cancel') }}</button>
+        <button class="btn danger" :disabled="submitting || !cancelReady" @click="cancelApproval">{{ $t('siteAction.cancelSubmit') }}</button>
       </template>
     </Modal>
   </div>
@@ -257,9 +334,12 @@ async function decline() {
 .details { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 14px; margin: 6px 0 0 22px; }
 .details > .muted { grid-column: 1 / -1; }
 .reasons legend { margin-bottom: 8px; font-size: 13px; font-weight: 500; }
-.reasons legend em { color: var(--danger); font-style: normal; margin-left: 2px; }
+.reasons legend em, .field em { color: var(--danger); font-style: normal; margin-left: 2px; }
 .reason { display: flex; align-items: flex-start; gap: 6px; font-size: 13px; line-height: 1.5; cursor: pointer; }
 .reason input { margin-top: 3px; }
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.field.gap { margin-bottom: 14px; }
+.warn-note { margin: 0 0 14px; font-size: 13px; line-height: 1.6; color: var(--danger); }
+.other-text { margin: 6px 0 0 22px; width: calc(100% - 22px); }
 @media (max-width: 560px) { .reasons, .details { grid-template-columns: 1fr; } }
 </style>

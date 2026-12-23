@@ -255,6 +255,8 @@ watch(
       <div v-if="result.summary" class="summary"><span class="spark">✦</span><p>{{ result.summary }}</p></div>
 
       <h4 v-if="result.actions.length" class="sec">{{ $t('analyze.todos') }}<span class="n">{{ openActions.length }}</span></h4>
+      <!-- nothing open: said under the heading, above the confirmed and ignored ones -->
+      <p v-if="!openActions.length && !pending" class="none">{{ $t('analyze.none') }}</p>
       <ol v-if="listed.length" class="actions">
         <template v-for="a in listed" :key="a.id">
         <li v-if="a.id === doneActions[0]?.id" class="done-head">✓ {{ $t('analyze.doneGroup', { n: doneActions.length }) }}</li>
@@ -315,7 +317,6 @@ watch(
         </li>
         </template>
       </ol>
-      <p v-if="!openActions.length && !pending" class="none">{{ $t('analyze.none') }}</p>
 
       <div v-if="resolved.length" class="resolved">
         <button type="button" class="link" :aria-expanded="showResolved" :title="$t('analyze.resolvedTip')" @click="showResolved = !showResolved">
@@ -347,10 +348,10 @@ watch(
               <button type="button" class="link" :disabled="confirmingWaiting[w]" @click="setWaiting(w, 'undo')">{{ $t('analyze.unconfirm') }}</button>
             </template>
             <template v-else>
-              <button type="button" class="btn ghost sm" :disabled="confirmingWaiting[w]" :title="$t('analyze.ignoreWaitingTip')" @click="setWaiting(w, 'ignore')">
+              <button type="button" class="btn sm" :disabled="confirmingWaiting[w]" @click="setWaiting(w, 'confirm')">{{ $t('analyze.confirm') }}</button>
+              <button type="button" class="btn sm" :disabled="confirmingWaiting[w]" :title="$t('analyze.ignoreWaitingTip')" @click="setWaiting(w, 'ignore')">
                 {{ $t('analyze.ignore') }}
               </button>
-              <button type="button" class="btn sm" :disabled="confirmingWaiting[w]" @click="setWaiting(w, 'confirm')">{{ $t('analyze.confirm') }}</button>
             </template>
           </li>
         </ul>
@@ -460,7 +461,7 @@ h4.sec { display: flex; align-items: center; gap: 6px; margin: 16px 0 0; font-si
 
 .dup-tag { flex: none; padding: 0 8px; border-radius: 999px; font-size: 11px; line-height: 18px; background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
 
-.none { margin: 12px 0 0; font-size: 13px; color: var(--ok); }
+.none { margin: 0 0 10px; font-size: 13px; color: var(--ok); }
 /* what the AI resolved: folded, quieter than the to-dos */
 .resolved { margin-top: 10px; }
 .resolved ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; line-height: 1.6; }

@@ -33,6 +33,10 @@ WAITING_LABELS = {
 }
 
 
+# site -> the external_status of an offer I approved there that can still be given up (OfferBox: オファー承認の取り消し)
+APPROVED_LABELS = {"offerbox": ("承認済",)}
+
+
 def can_move(current: str, new: str) -> bool:
     if new == current:
         return True

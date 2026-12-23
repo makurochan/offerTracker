@@ -1,5 +1,5 @@
 import { currentLocale, t, te } from './i18n'
-import { jaLabel } from './jaLabels'
+import { siteLabel } from './jaLabels'
 
 // Option labels are getters so they follow the active locale: `.label` reads the current translation.
 function option(group, key, extra = {}) {
@@ -145,7 +145,7 @@ export function eventTitle(e) {
   // 辞退 reasons are the site's Japanese words; newer events also keep them item by item, so show those translated
   if (Array.isArray(params.reasons)) {
     const sep = currentLocale() === 'en' ? ', ' : '、'
-    params.reason = params.reasons.map((r) => jaLabel(r.label) + (r.details?.length ? `（${r.details.map(jaLabel).join(sep)}）` : '')).join(sep)
+    params.reason = params.reasons.map((r) => siteLabel(r.label) + (r.details?.length ? `（${r.details.map(siteLabel).join(sep)}）` : '')).join(sep)
   }
   return t(key, params)
 }
