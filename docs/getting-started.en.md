@@ -3003,7 +3003,7 @@ The card says "This offer is waiting for your answer on OfferBox", and if a repl
 If you approved an offer on OfferBox and then decide against it, you can cancel the approval, the same as "オファー承認の取り消し" on the site. The card says "You approved this offer on OfferBox" and has only a red **Withdraw** on the right.
 
 1. Click **Withdraw**. The "Withdraw from an approved offer · company name" dialog opens.
-2. Write the "Message to the company" (required, up to 2000 characters). It is sent to the company as is, so Japanese is best.
+2. Write the "Message to the company" (required, up to 2000 characters). Click **Write with AI** to have it drafted from your conversation with the company. The row above holds topics (such as "Accepted an offer from another company" or "Too busy with studies to go on"): choose one and the AI gives it as the reason; click it again to clear it. **＋ Custom** adds a topic of your own, which then works for every company; its **×** deletes it. The box beside the button takes further points you want to make. You can edit the draft, or click **Undo** to get the earlier text back. It is sent to the company as is, so Japanese is best.
 3. Answer "Did you get to talk with the company directly after approving?" (required). With "Yes", also choose at least one kind of contact.
 4. Choose the "Reason" (required, not shown to the company). "I felt it is not for me" appears only when the previous answer is "Yes", and needs at least one detail. "Other (free text)" needs its text filled in.
 5. Click **Withdraw**, then **Withdraw** again in the "Confirm withdrawal" box.

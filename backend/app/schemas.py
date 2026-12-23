@@ -1,7 +1,7 @@
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 Status = Literal["reviewing", "interviewing", "onhold", "offered", "accepted", "declined", "rejected", "closed"]
 EventType = Literal["message", "casual", "interview", "test", "offer", "note", "next", "status"]
@@ -137,6 +137,7 @@ class SettingsPatch(BaseModel):
     gmail_labels: bool | None = None
     mail_style: str | None = Field(None, max_length=8000)
     mail_style_auto: bool | None = None
+    withdraw_topics: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]] | None = Field(None, max_length=30)
     # gmail: email = the address, password = a Google app password (not the account password)
     logins: dict[Literal["offerbox", "techoffer", "gmail"], LoginPatch] | None = None
 

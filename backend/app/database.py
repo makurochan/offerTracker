@@ -623,6 +623,7 @@ DEFAULT_SETTINGS = {
     "gmail_labels": True,  # a mail assigned to a company gets the Gmail label '<company>'
     "mail_style": "",  # 写信习惯: rules the AI follows when it writes for the user, one per line (learned, editable)
     "mail_style_auto": True,  # the rules are learned again by themselves as the user sends mail (mail_style.py)
+    "withdraw_topics": [],  # the user's own 辞退主题 for the AI message of 承認の取り消し, beside the built-in ones (SiteOfferActions.vue)
 }
 UNDO_CHOICES = (0, 5, 10, 20, 30)
 

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api, codeMessage } from '../api'
 import { confirmDialog } from '../confirm'
@@ -25,7 +25,9 @@ const submitting = ref(false)
 const declineForm = reactive({ open: false, picks: {}, detail: '' })
 const approveForm = reactive({ open: false, choice: '', message: '' })
 const noAnswer = () => ({ value: '', details: [], text: '' })
-const cancelForm = reactive({ open: false, message: '', contact: noAnswer(), reason: noAnswer() })
+// topic: the 辞退主题 the AI writes about ('' = none), points: what else it is asked to put in the
+// message; before: the message an AI draft replaced (for 撤销), null = none
+const cancelForm = reactive({ open: false, message: '', topic: '', points: '', before: null, contact: noAnswer(), reason: noAnswer() })
 const DAY = 24 * 3600 * 1000
 
 const last = computed(() => info.value?.last)
@@ -195,7 +197,81 @@ async function decline() {
 }
 
 function openCancel() {
-  Object.assign(cancelForm, { open: true, message: '', contact: noAnswer(), reason: noAnswer() })
+  Object.assign(cancelForm, { open: true, message: '', topic: '', points: '', before: null, contact: noAnswer(), reason: noAnswer() })
+  draftNo++ // a draft still being written for the dialog as it was before is dropped
+  drafting.value = false
+  newTopic.value = null
+  loadTopics()
+}
+
+// 辞退主题: the built-in ones, and the user's own (settings.withdraw_topics, shared by every company and browser)
+const TOPICS = ['tookOffer', 'focusOthers', 'direction', 'conditions', 'studies', 'personal']
+const builtinTopics = computed(() => TOPICS.map((k) => t(`siteAction.cancelTopics.${k}`)))
+const ownTopics = ref([])
+const newTopic = ref(null) // the one being typed, null = the ＋ button is shown
+const newTopicEl = ref(null)
+async function loadTopics() {
+  try {
+    ownTopics.value = (await api.getSettings()).withdraw_topics ?? []
+  } catch {
+    // the built-in ones still work
+  }
+}
+async function saveTopics(list) {
+  try {
+    ownTopics.value = (await api.saveSettings({ withdraw_topics: list })).withdraw_topics ?? []
+    return true
+  } catch (e) {
+    toast(e.message, 'err')
+    return false
+  }
+}
+const pickTopic = (topic) => { cancelForm.topic = cancelForm.topic === topic ? '' : topic }
+async function typeTopic() {
+  newTopic.value = ''
+  await nextTick()
+  newTopicEl.value?.focus()
+}
+// Enter keeps it; leaving the box does too, so a typed topic is not lost. The box is closed first: closing it blurs it again
+async function addTopic() {
+  const topic = newTopic.value?.trim()
+  newTopic.value = null
+  if (!topic) return
+  const known = [...builtinTopics.value, ...ownTopics.value].includes(topic)
+  if (known || await saveTopics([...ownTopics.value, topic])) cancelForm.topic = topic
+}
+async function removeTopic(topic) {
+  if (await saveTopics(ownTopics.value.filter((x) => x !== topic)) && cancelForm.topic === topic) cancelForm.topic = ''
+}
+
+// the AI writes the message from the conversation with the company, as a new site message (nothing is sent). The reason
+// chosen below is not passed on: the site does not show it to the company
+const drafting = ref(false)
+let draftNo = 0
+async function draftMessage() {
+  if (drafting.value) return
+  const no = ++draftNo
+  const { topic } = cancelForm
+  const points = cancelForm.points.trim()
+  drafting.value = true
+  try {
+    const instruction = [
+      t('siteAction.cancelAsk'),
+      topic && t('siteAction.cancelAskTopic', { topic }),
+      points && t('siteAction.cancelAskPoints', { points }),
+    ].filter(Boolean).join('\n')
+    const { body } = await api.replyDraft(props.offer.id, { kind: 'message', ref_id: null, instruction })
+    if (no !== draftNo) return
+    cancelForm.before = cancelForm.message
+    cancelForm.message = body
+  } catch (e) {
+    if (no === draftNo) toast(e.message, 'err')
+  } finally {
+    if (no === draftNo) drafting.value = false
+  }
+}
+function undoDraft() {
+  Object.assign(cancelForm, { message: cancelForm.before, before: null })
 }
 
 async function cancelApproval() {
@@ -281,11 +357,41 @@ async function cancelApproval() {
     </Modal>
 
     <Modal v-if="cancelForm.open" :title="$t('siteAction.cancelDialog', { company: offer.company })" width="600px" @close="cancelForm.open = false">
-      <p class="warn-note">{{ $t('siteAction.cancelWarn') }}</p>
-      <label class="field gap">
-        <span>{{ $t('siteAction.cancelMessage') }}<em>*</em></span>
-        <textarea v-model="cancelForm.message" class="textarea" rows="5" maxlength="2000" :placeholder="$t('siteAction.cancelMessageHint')" />
-      </label>
+      <div class="field gap">
+        <label for="cancel-message">{{ $t('siteAction.cancelMessage') }}<em>*</em></label>
+        <div class="topics" role="group" :aria-label="$t('siteAction.cancelTopic')">
+          <button
+            v-for="x in builtinTopics" :key="x" type="button" class="topic" :class="{ on: cancelForm.topic === x }"
+            :aria-pressed="cancelForm.topic === x" @click="pickTopic(x)"
+          >{{ x }}</button>
+          <span v-for="x in ownTopics" :key="`own-${x}`" class="topic own" :class="{ on: cancelForm.topic === x }">
+            <button type="button" :aria-pressed="cancelForm.topic === x" @click="pickTopic(x)">{{ x }}</button>
+            <button
+              type="button" class="x" :title="$t('siteAction.cancelTopicRemove', { topic: x })"
+              :aria-label="$t('siteAction.cancelTopicRemove', { topic: x })" @click="removeTopic(x)"
+            >×</button>
+          </span>
+          <input
+            v-if="newTopic !== null" ref="newTopicEl" v-model="newTopic" class="topic new" maxlength="100" :aria-label="$t('siteAction.cancelTopicAdd')"
+            @keydown.enter.prevent="$event.isComposing || addTopic()" @keydown.esc.stop.prevent="newTopic = null" @blur="addTopic"
+          />
+          <button v-else-if="ownTopics.length < 30" type="button" class="topic add" @click="typeTopic">＋ {{ $t('siteAction.cancelTopicAdd') }}</button>
+        </div>
+        <div class="ai-row">
+          <input
+            v-model="cancelForm.points" class="input" maxlength="500" :title="$t('siteAction.cancelPoints')" :aria-label="$t('siteAction.cancelPoints')"
+            @keydown.enter.prevent="$event.isComposing || draftMessage()"
+          />
+          <button v-if="cancelForm.before !== null" type="button" class="btn" :disabled="drafting" @click="undoDraft">{{ $t('siteAction.cancelUndo') }}</button>
+          <button type="button" class="btn primary" :disabled="drafting" @click="draftMessage">
+            ✦ {{ drafting ? $t('siteAction.cancelGenerating') : $t(cancelForm.before === null ? 'siteAction.cancelGenerate' : 'siteAction.cancelRegenerate') }}
+          </button>
+        </div>
+        <textarea
+          id="cancel-message" v-model="cancelForm.message" class="textarea" rows="8" maxlength="2000" :readonly="drafting"
+        />
+        <span v-if="/〇〇|○○/.test(cancelForm.message)" class="left">{{ $t('reply.placeholderLeft') }}</span>
+      </div>
       <fieldset v-for="q in questions" :key="q.key" class="reasons multi">
         <legend>{{ q.title }}<em>*</em></legend>
         <div v-for="i in q.items" :key="i.value" class="reason-block" :class="{ on: cancelForm[q.key].value === i.value && (i.details.length || i.text) }">
@@ -303,14 +409,14 @@ async function cancelApproval() {
             </div>
             <textarea
               v-if="opensText(i, cancelForm[q.key])" v-model="cancelForm[q.key].text" class="textarea other-text" rows="2" maxlength="1000"
-              :placeholder="$t('siteAction.cancelText')" :aria-label="$t('siteAction.cancelText')"
+              :aria-label="$t('siteAction.cancelText')"
             />
           </template>
         </div>
       </fieldset>
       <template #footer>
         <button class="btn" @click="cancelForm.open = false">{{ $t('common.cancel') }}</button>
-        <button class="btn danger" :disabled="submitting || !cancelReady" @click="cancelApproval">{{ $t('siteAction.cancelSubmit') }}</button>
+        <button class="btn danger" :disabled="submitting || drafting || !cancelReady" @click="cancelApproval">{{ $t('siteAction.cancelSubmit') }}</button>
       </template>
     </Modal>
   </div>
@@ -339,7 +445,24 @@ async function cancelApproval() {
 .reason input { margin-top: 3px; }
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .field.gap { margin-bottom: 14px; }
-.warn-note { margin: 0 0 14px; font-size: 13px; line-height: 1.6; color: var(--danger); }
+.topics { display: flex; flex-wrap: wrap; gap: 6px; }
+.topic {
+  display: inline-flex; align-items: center; max-width: 100%; min-height: 28px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 14px;
+  background: var(--surface-2); color: var(--text-2); font: 500 12px/1.5 var(--font); text-align: left; overflow-wrap: anywhere;
+}
+button.topic, .topic button { cursor: pointer; }
+.topic:hover { color: var(--text); }
+.topic.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.topic.own { padding-right: 4px; }
+.topic button { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.topic .x { flex: none; width: 20px; margin-left: 2px; text-align: center; opacity: .6; }
+.topic .x:hover { opacity: 1; }
+.topic.add { border-style: dashed; background: none; }
+.topic.new { width: 200px; color: var(--text); }
+.ai-row { display: flex; gap: 8px; }
+.ai-row .input { flex: 1; min-width: 0; }
+.ai-row .btn { flex: none; }
+.left { font-size: 12px; color: var(--warn); }
 .other-text { margin: 6px 0 0 22px; width: calc(100% - 22px); }
 @media (max-width: 560px) { .reasons, .details { grid-template-columns: 1fr; } }
 </style>
