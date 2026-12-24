@@ -418,6 +418,11 @@ const lists = computed(() => [
   [t('researchCard.section.questionsToAsk'), report.value?.questions_to_ask],
   [t('researchCard.section.verifyAt'), report.value?.verify_at],
 ].filter(([, items]) => items?.length))
+// what the company does, in plain words; a report written before `intro` existed shows the first sentence of its 主营业务
+const intro = computed(() => {
+  const r = report.value
+  return r?.intro?.trim() || r?.business?.trim().match(/^[^。]*。?/)[0] || ''
+})
 const texts = computed(() => [
   [t('researchCard.section.mainBusiness'), report.value?.business],
   [t('researchCard.section.financials'), report.value?.financials],
@@ -468,6 +473,10 @@ const texts = computed(() => [
 
     <!-- an existing report stays readable while the AI is not set up (only re-running needs it) -->
     <template v-if="report">
+      <div v-if="intro" class="card-body intro">
+        <h3>{{ $t('researchCard.section.intro') }}</h3>
+        <p><CiteText :text="intro" :sources="sources" /></p>
+      </div>
       <div class="card-body score-row">
         <div class="total" :style="{ '--c': scoreColor(report.total) }"
           :title="report.relative != null ? $t('researchCard.relativeTitle', { company: report.benchmark.company, bench: report.benchmark.total, total: report.total }) : undefined">
@@ -657,6 +666,9 @@ const texts = computed(() => [
 h3 { margin: 14px 0 8px; font-size: 13px; color: var(--text-2); font-weight: 600; }
 h3:first-child { margin-top: 0; }
 
+.intro { border-bottom: 1px solid var(--border); }
+.intro h3 { margin-bottom: 4px; }
+.intro p { margin: 0; font-size: 15px; line-height: 1.7; }
 .score-row { display: flex; gap: 16px; align-items: flex-start; }
 .total {
   flex: none; width: 76px; height: 76px; border-radius: 12px; display: flex; flex-direction: column;

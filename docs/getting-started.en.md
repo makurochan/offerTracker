@@ -3180,7 +3180,9 @@ While research runs:
 
 #### Reading the report: score and summary
 
-At the top of the report are a colored score box and a summary.
+At the very top of the report is **What this company does**: one or two plain sentences on what the company does and who it sells to. Reports made before this was added show the first sentence of "Main business" instead; run the research again to get the new text.
+
+Below it are a colored score box and a summary.
 
 ![Top of the report: score box and summary](images/guide/ch10-report-score.png)
 

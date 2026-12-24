@@ -376,6 +376,7 @@ def _schema_text(lang: str = "zh") -> str:
     return f"""输出 JSON 结构（键名保持英文，值为字符串说明里的内容）：
 {{
   "official_name": "正式公司名（日文）",
+  "intro": "用一两句大白话（合计 80 字以内）告诉完全不了解这家公司的求职者它是干什么的：做什么产品或服务、卖给谁、靠什么赚钱；专业术语换成日常说法，不写数字、来源编号、评价和同名公司辨析；公司名带事业部时说这个事业部做什么；资料里看不出来写空字符串",
   "summary": "三四句话的总体结论",
   "basics": {{{basics}}},
   "employment": {{{emp}}},
@@ -1102,9 +1103,10 @@ def deepen_required(report: dict, offer: dict, pages: list[dict], model: str, de
 REFRESH_PROMPT = """你在帮求职者调查日本公司「{company}」。报告写好之后又找到了下面这些网页。请把报告里因此过时的文字改过来：
 - 只改两种地方：原来写「{unknown}」「未核实」「未找到」而这些网页里有答案的；与这些网页矛盾的（公司官网优先）。没有变化的字段不要输出。
 - 每个数字照抄网页，句末写来源编号 [n]；网页没写的不要补，不要编造；{division_rule}
+- intro 仍是一两句大白话，只说这家公司是干什么的，不写数字和来源编号；只有与这些网页矛盾、或原来为空时才改。
 - summary 仍是三四句话的总体结论；positives / risks / questions_to_ask / verify_at 有变化时输出改好后的完整列表，已经有答案的问题删掉。
 - 不要提「补查」「新资料」这类过程。
-只输出 JSON，只含有变化的字段：{{"summary": "", "basics": {{}}, "employment": {{}}, "business": "", "financials": "", "reputation": "", "positives": [], "risks": [], "questions_to_ask": [], "verify_at": []}}（basics、employment 里的键名沿用原报告）
+只输出 JSON，只含有变化的字段：{{"intro": "", "summary": "", "basics": {{}}, "employment": {{}}, "business": "", "financials": "", "reputation": "", "positives": [], "risks": [], "questions_to_ask": [], "verify_at": []}}（basics、employment 里的键名沿用原报告）
 {output_rule}"""
 
 
@@ -1113,7 +1115,7 @@ def refresh_texts(report: dict, new: list[dict], offer: dict, cited_ok: set[int]
     unknown what the cards show. A failure leaves them as they were."""
     company, split = offer["company"], split_division(offer["company"])
     words = RESULT_WORDS.get(lang, RESULT_WORDS["zh"])
-    plain, lists = ("summary", "business", "financials", "reputation"), ("positives", "risks", "questions_to_ask", "verify_at")
+    plain, lists = ("intro", "summary", "business", "financials", "reputation"), ("positives", "risks", "questions_to_ask", "verify_at")
     current = {k: report.get(k) for k in (*plain, "basics", "employment", *lists)}
     messages = [
         {"role": "system", "content": REFRESH_PROMPT.format(

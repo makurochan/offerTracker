@@ -136,6 +136,7 @@ export default {
     },
     allowance: { fixed: '固定', conditional: '按条件' },
     section: {
+      intro: '这家公司是做什么的',
       allowances: '手当明细',
       housing: '住房支援',
       housingHint: '仅依据联网检索到的网页',
@@ -312,6 +313,7 @@ export default {
     },
     allowance: { fixed: 'Fixed', conditional: 'Conditional' },
     section: {
+      intro: 'What this company does',
       allowances: 'Allowances',
       housing: 'Housing support',
       housingHint: 'Based only on web pages found by search',
@@ -488,6 +490,7 @@ export default {
     },
     allowance: { fixed: '固定', conditional: '条件付き' },
     section: {
+      intro: 'どんな会社？',
       allowances: '手当一覧',
       housing: '住宅支援',
       housingHint: '検索で見つかった Web ページのみに基づく',
